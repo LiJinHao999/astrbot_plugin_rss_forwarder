@@ -1113,7 +1113,12 @@ class FeedDispatcher:
             "tmpl": html,
             "data": {},
             "json": True,
-            "options": {"full_page": True, "type": "png"},
+            "options": {
+                "full_page": True,
+                "type": "png",
+                "scale": "device",
+                "device_scale_factor_level": "high",
+            },
         }
         import aiohttp
 

@@ -7,7 +7,36 @@
   },
   "feeds": {
     "type": "template_list",
-    "description": "RSS/Twitter 源配置",
+    "description": "RSS/Twitter 源配置（留空时自动加载 3 个默认 AI 情报源）",
+    "default": [
+      {
+        "__template_key": "rss_feed",
+        "id": "ailyre_ai_news",
+        "source_type": "rss",
+        "url": "https://ailyre.com/news/rss.xml",
+        "feed_format": "auto",
+        "auth_mode": "none",
+        "enabled": true
+      },
+      {
+        "__template_key": "rss_feed",
+        "id": "aimodeldb_news",
+        "source_type": "rss",
+        "url": "https://aimodeldb.com/news/rss.xml",
+        "feed_format": "auto",
+        "auth_mode": "none",
+        "enabled": true
+      },
+      {
+        "__template_key": "rss_feed",
+        "id": "zolamir_models",
+        "source_type": "rss",
+        "url": "https://zolamir.com/en/models/rss.xml",
+        "feed_format": "auto",
+        "auth_mode": "none",
+        "enabled": true
+      }
+    ],
     "templates": {
       "rss_feed": {
         "name": "RSS/Atom 源",
@@ -370,7 +399,33 @@
   },
   "daily_digests": {
     "type": "template_list",
-    "description": "日报/早晚报任务配置（推荐 08:30 早报 / 20:30 晚报，各 window_hours=12）",
+    "description": "日报/早晚报任务配置（默认 08:30 早报 / 20:30 晚报，各 window_hours=12）",
+    "default": [
+      {
+        "__template_key": "daily_digest",
+        "id": "halley_morning",
+        "title": "12小时AI生态早报",
+        "feed_ids": ["ailyre_ai_news", "aimodeldb_news", "zolamir_models"],
+        "target_ids": [],
+        "send_time": "08:30",
+        "window_hours": 12,
+        "max_items": 20,
+        "render_mode": "image",
+        "enabled": false
+      },
+      {
+        "__template_key": "daily_digest",
+        "id": "halley_evening",
+        "title": "12小时AI生态晚报",
+        "feed_ids": ["ailyre_ai_news", "aimodeldb_news", "zolamir_models"],
+        "target_ids": [],
+        "send_time": "20:30",
+        "window_hours": 12,
+        "max_items": 20,
+        "render_mode": "image",
+        "enabled": false
+      }
+    ],
     "templates": {
       "daily_digest": {
         "name": "日报任务",
@@ -455,7 +510,7 @@
           },
           "prompt_template": {
             "type": "string",
-            "default": "请根据以下 RSS 条目生成一份简体中文日报，严格输出纯文本编号列表。\n要求：\n1) 只输出编号列表，不要导语、总结、分类标题或 Markdown 代码块；\n2) 最多输出 {max_items} 条；\n3) 每条一句话，优先保留来源信息；\n4) 如果多条内容高度相近，可合并为一条更准确的概述。\n\n统计窗口：{window_start} 至 {window_end}\n条目：\n{items}",
+            "default": "请根据以下 RSS 条目生成一份简体中文「哈雷卫星简报」，严格只返回 JSON（不要 Markdown 代码块）。\n输出格式：{{\"brand\":\"☄️ 哈雷卫星简报\",\"title\":\"12小时AI生态简报\",\"subtitle\":\"副标题\",\"quote\":\"一句话行业点评\",\"perks\":[\"福利/额度重置条目\"],\"sections\":[{{\"category\":\"模型发布与开源\",\"source\":\"来源\",\"title\":\"中文短标题\",\"summary\":\"中文核心摘要\"}}]}}\n要求：\n1) 全部内容翻译为简体中文（专有名词、模型名、价格可保留），严禁输出“已合并重复报道”等元备注；\n2) 多源报道同一事件时自动去重合并；\n3) 优先把免费额度、用量重置、限时免费、Credit 领取等信息提炼到 perks（福利雷达），无则留空数组；\n4) sections 按合理主题分类（如模型发布与开源 / 产品与开发工具 / 服务可用性与生态 / 价格变动与套餐权益），保留价格变动具体数字；\n5) 最多输出 {max_items} 条，不要截断关键数字或结论。\n\n统计窗口：{window_start} 至 {window_end}\n条目：\n{items}",
             "description": "日报提示词模板",
             "hint": "可用变量：title/window_start/window_end/max_items/items。仅在存在可用 LLM 时生效。"
           },
