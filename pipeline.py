@@ -134,13 +134,39 @@ class FeedPipeline:
 
         return report
 
+    @staticmethod
+    def _parse_daily_digest_json(raw_text: str) -> dict[str, Any] | None:
+        text = str(raw_text or "").strip()
+        if not text:
+            return None
+        if text.startswith("```"):
+            lines = text.splitlines()
+            if len(lines) >= 3 and lines[-1].strip().startswith("```"):
+                text = "\n".join(lines[1:-1]).strip()
+        if not (text.startswith("{") and text.endswith("}")):
+            start = text.find("{")
+            end = text.rfind("}")
+            if start != -1 and end > start:
+                text = text[start : end + 1]
+            else:
+                return None
+        try:
+            parsed = json.loads(text)
+        except Exception:
+            return None
+        if not isinstance(parsed, dict):
+            return None
+        if not any(k in parsed for k in ("sections", "perks", "quote", "brand", "subtitle")):
+            return None
+        return parsed
+
     async def build_daily_digest_content(
         self,
         digest: dict[str, Any],
         items: list[dict[str, Any]],
         *,
         unified_msg_origin: str = "",
-    ) -> dict[str, str]:
+    ) -> dict[str, Any]:
         prepared_items = self._prepare_digest_items(
             items,
             limit=int(digest.get("max_items", 20) or 20),
@@ -161,11 +187,22 @@ class FeedPipeline:
                 prepared_items,
             )
             if content:
-                return {
+                result: dict[str, Any] = {
                     "content": content,
                     "engine": "llm",
                     "llm_reason": llm_reason,
                 }
+                parsed = self._parse_daily_digest_json(content)
+                if parsed:
+                    for key in ("brand", "title", "subtitle", "quote"):
+                        val = str(parsed.get(key, "") or "").strip()
+                        if val:
+                            result[key] = val
+                    if isinstance(parsed.get("perks"), list):
+                        result["perks"] = [str(x).strip() for x in parsed["perks"] if str(x).strip()]
+                    if isinstance(parsed.get("sections"), list):
+                        result["sections"] = [s for s in parsed["sections"] if isinstance(s, dict)]
+                return result
 
         if self._config.google_translate_enabled:
             await self._translate_digest_titles(prepared_items)

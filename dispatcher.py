@@ -1450,6 +1450,27 @@ class FeedDispatcher:
         return text
 
     def _build_digest_newspaper_html(self, digest: dict[str, Any]) -> str:
+        if not digest.get("sections") and isinstance(digest.get("content"), str):
+            raw_content_text = digest["content"].strip()
+            if raw_content_text.startswith("```"):
+                lines = raw_content_text.splitlines()
+                if len(lines) >= 3 and lines[-1].strip().startswith("```"):
+                    raw_content_text = "\n".join(lines[1:-1]).strip()
+            if raw_content_text.startswith("{") and raw_content_text.endswith("}"):
+                try:
+                    import json as _json
+
+                    parsed_content = _json.loads(raw_content_text)
+                    if isinstance(parsed_content, dict) and any(
+                        k in parsed_content for k in ("sections", "perks", "quote", "brand", "subtitle")
+                    ):
+                        merged = dict(digest)
+                        for k in ("brand", "title", "subtitle", "quote", "perks", "sections"):
+                            if parsed_content.get(k) and not merged.get(k):
+                                merged[k] = parsed_content[k]
+                        digest = merged
+                except Exception:
+                    pass
         raw_title = str(digest.get("title", "") or "").strip()
         window_end = str(digest.get("window_end_text", "") or "").strip()
         date_label = window_end.split(" ")[0] if window_end else ""

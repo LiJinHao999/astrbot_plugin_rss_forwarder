@@ -617,6 +617,7 @@ class RSSScheduler:
                     "window_start_text": self._format_local_timestamp(window_start_ts),
                     "window_end_text": self._format_local_timestamp(window_end_ts),
                 }
+                extra_fields: dict[str, Any] = {}
                 if self._pipeline is not None:
                     content_result = await self._pipeline.build_daily_digest_content(
                         digest_context,
@@ -626,6 +627,9 @@ class RSSScheduler:
                     content = str(content_result.get("content", "")).strip()
                     content_engine = str(content_result.get("engine", "fallback") or "fallback")
                     llm_reason = str(content_result.get("llm_reason", "") or "")
+                    for key in ("brand", "title", "subtitle", "quote", "perks", "sections"):
+                        if key in content_result and content_result[key]:
+                            extra_fields[key] = content_result[key]
                 else:
                     content = "\n".join(
                         f"{index}. [{str(item.get('feed_title', '') or item.get('source', '') or '未知来源').strip() or '未知来源'}] {str(item.get('title', '')).strip() or '(无标题)'}"
@@ -645,6 +649,7 @@ class RSSScheduler:
                     "content": content,
                     "links": self._daily_digest_links(items),
                 }
+                digest_payload.update(extra_fields)
                 dispatch_result = await self._dispatcher.dispatch_daily_digest(digest_payload)
                 pushed_count = dispatch_result.success_count
                 status_fields["last_content_engine"] = content_engine
