@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import inspect
+import re
 import json
 import time
 from dataclasses import dataclass, field
@@ -771,44 +772,66 @@ class FeedDispatcher:
         data = self._build_render_data(item)
         template = self._config.render_card_template
         title = escape(self._safe_format(template.title, data))
-        if self._is_compact_item(item):
-            return (
-                "<html><head><meta charset='utf-8' /><style>"
-                "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f5f7fb;padding:16px;}"
-                ".card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 12px rgba(30,55,90,.12);max-width:680px;}"
-                ".title{font-size:22px;font-weight:700;line-height:1.4;color:#111827;}"
-                "</style></head><body>"
-                f"<div class='card'><div class='title'>{title}</div></div></body></html>"
-            )
-
         source = escape(self._safe_format(template.source, data))
         published_at = escape(self._safe_format(template.published_at, data))
+
+        masthead_source = source if (source and self._should_display_source(item)) else "RSS BRIEF"
+        masthead_date = published_at if (published_at and self._should_display_time(item)) else ""
+        base_style = (
+            "*{box-sizing:border-box;margin:0;padding:0;}"
+            "body{background:#ede8dc;padding:18px;font-family:'Songti SC','Noto Serif CJK SC','Source Han Serif SC',Georgia,'Times New Roman',serif;color:#1b1917;}"
+            ".paper{background:#faf6ee;border:1px solid #d5ccb8;max-width:520px;margin:0 auto;padding:20px 22px 18px;"
+            "box-shadow:0 4px 18px rgba(40,30,15,.12);position:relative;}"
+            ".masthead{display:flex;justify-content:space-between;align-items:baseline;border-bottom:2px solid #1b1917;padding-bottom:6px;margin-bottom:3px;}"
+            ".brand{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#1b1917;}"
+            ".edition{font-size:11px;color:#6c6252;letter-spacing:.06em;}"
+            ".double-rule{border-top:1px solid #1b1917;margin-bottom:14px;}"
+            ".headline{font-size:24px;font-weight:800;line-height:1.32;color:#141210;margin-bottom:12px;letter-spacing:.01em;}"
+            ".body-wrap::after{content:'';display:block;clear:both;}"
+            ".rail{float:right;width:138px;margin:2px 0 10px 14px;padding:10px 10px 10px 12px;border-left:1px solid #cbbda2;background:#f2ece0;}"
+            ".rail-label{font-size:10px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#8a7f6d;margin-bottom:4px;}"
+            ".rail-val{font-size:12px;line-height:1.45;color:#2c2720;margin-bottom:8px;word-break:break-word;}"
+            ".rail-val:last-child{margin-bottom:0;}"
+            ".summary{font-size:15px;line-height:1.78;color:#292524;white-space:pre-wrap;text-align:justify;}"
+            ".footer{border-top:1px solid #d5ccb8;margin-top:16px;padding-top:10px;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#6c6252;}"
+            ".link{color:#7c2d12;text-decoration:none;font-weight:700;border-bottom:1px solid #c2a089;padding-bottom:1px;word-break:break-all;}"
+        )
+        masthead_html = (
+            f"<div class='masthead'><span class='brand'>{masthead_source}</span>"
+            f"<span class='edition'>{masthead_date}</span></div>"
+            "<div class='double-rule'></div>"
+        )
+
+        if self._is_compact_item(item):
+            return (
+                f"<html><head><meta charset='utf-8' /><style>{base_style}</style></head><body>"
+                f"<div class='paper'>{masthead_html}<div class='headline'>{title}</div></div></body></html>"
+            )
+
         summary = escape(self._safe_format(template.summary, data))
         link = escape(data["link"])
         link_text = escape(self._safe_format(template.link_text, data) or "查看全文")
-        meta_parts = []
-        if source and self._should_display_source(item):
-            meta_parts.append(f"来源：{source}")
-        if published_at and self._should_display_time(item):
-            meta_parts.append(f"时间：{published_at}")
-        meta = " · ".join(meta_parts)
 
-        footer = ""
+        rail_items = []
+        if source and self._should_display_source(item):
+            rail_items.append(f"<div class='rail-label'>来源</div><div class='rail-val'>{source}</div>")
+        if published_at and self._should_display_time(item):
+            rail_items.append(f"<div class='rail-label'>时间</div><div class='rail-val'>{published_at}</div>")
+        rail_html = f"<div class='rail'>{''.join(rail_items)}</div>" if rail_items else ""
+
+        footer_html = ""
         if link and self._should_display_link(item):
-            footer = f'<a class="link" href="{link}">{link_text}</a>'
-        meta_html = f"<div class='meta'>{meta}</div>" if meta else ""
+            footer_html = (
+                f"<div class='footer'><span>RSS 简报</span>"
+                f"<a class='link' href='{link}'>{link_text}</a></div>"
+            )
 
         return (
-            "<html><head><meta charset='utf-8' /><style>"
-            "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#f5f7fb;padding:16px;}"
-            ".card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 12px rgba(30,55,90,.12);max-width:680px;}"
-            ".title{font-size:22px;font-weight:700;line-height:1.4;margin-bottom:8px;color:#111827;}"
-            ".meta{color:#6b7280;font-size:13px;margin-bottom:12px;}"
-            ".summary{color:#1f2937;font-size:15px;line-height:1.7;white-space:pre-wrap;}"
-            ".link{display:inline-block;margin-top:12px;color:#2563eb;text-decoration:none;font-weight:600;}"
-            "</style></head><body>"
-            f"<div class='card'><div class='title'>{title}</div>{meta_html}"
-            f"<div class='summary'>{summary}</div>{footer}</div></body></html>"
+            f"<html><head><meta charset='utf-8' /><style>{base_style}</style></head><body>"
+            f"<div class='paper'>{masthead_html}"
+            f"<div class='headline'>{title}</div>"
+            f"<div class='body-wrap'>{rail_html}<div class='summary'>{summary}</div></div>"
+            f"{footer_html}</div></body></html>"
         )
 
     async def _build_image_payload(self, item: dict[str, Any], rendered=None) -> tuple[Any, bool]:
@@ -866,6 +889,13 @@ class FeedDispatcher:
         return await asyncio.shield(task)
 
     async def _build_daily_digest_image_payload(self, digest: dict[str, Any]):
+        if str(getattr(self._config, "t2i_url", "") or "").strip():
+            try:
+                html = self._build_digest_newspaper_html(digest)
+                image_result = await self.html_render(html)
+                return self._as_image_result_if_possible(digest, image_result)
+            except Exception as exc:
+                logger.warning("daily digest t2i render failed, fallback to local Pillow: %s", exc)
         image_path = await self._render_file(self._render_daily_digest_image_file, digest)
         chain = self._build_local_image_only_chain(image_path)
         return self._as_chain_result_if_possible(digest, chain)
@@ -1051,6 +1081,10 @@ class FeedDispatcher:
         return result
 
     async def html_render(self, html: str):
+        custom_t2i_url = str(getattr(self._config, "t2i_url", "") or "").strip()
+        if custom_t2i_url:
+            return await self._render_with_custom_t2i(html, custom_t2i_url)
+
         render_func = getattr(self._renderer, "html_render", None)
         if not callable(render_func) and self._renderer is not self.context:
             render_func = getattr(self.context, "html_render", None)
@@ -1062,6 +1096,57 @@ class FeedDispatcher:
                     return await self._call_html_render(render_func, html)
                 raise
         raise RuntimeError("context.html_render is not available")
+
+    async def _render_with_custom_t2i(self, html: str, t2i_url: str) -> str:
+        endpoint = t2i_url.rstrip("/")
+        if endpoint.endswith("/text2img/generate"):
+            base_url = endpoint.rsplit("/text2img/generate", 1)[0]
+        elif endpoint.endswith("/text2img"):
+            base_url = endpoint.rsplit("/text2img", 1)[0]
+            endpoint = f"{endpoint}/generate"
+        else:
+            base_url = endpoint
+            endpoint = f"{endpoint}/text2img/generate"
+
+        timeout_seconds = max(1, int(getattr(self._config, "t2i_timeout_seconds", 30) or 30))
+        payload = {
+            "tmpl": html,
+            "data": {},
+            "json": True,
+            "options": {"full_page": True, "type": "png"},
+        }
+        import aiohttp
+
+        timeout = aiohttp.ClientTimeout(total=timeout_seconds)
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(endpoint, json=payload) as resp:
+                resp.raise_for_status()
+                content_type = str(resp.headers.get("Content-Type", "")).lower()
+                if "application/json" in content_type:
+                    body = await resp.json()
+                    image_id = (
+                        (body.get("data") or {}).get("id")
+                        if isinstance(body, dict) and isinstance(body.get("data"), dict)
+                        else None
+                    )
+                    if image_id:
+                        clean_id = str(image_id).lstrip("/")
+                        if clean_id.startswith("data/"):
+                            return f"{base_url}/text2img/{clean_id}"
+                        return f"{base_url}/text2img/data/{clean_id}"
+                    url = body.get("url") if isinstance(body, dict) else None
+                    if url:
+                        return str(url)
+                    raise RuntimeError(f"unexpected custom t2i JSON response: {body}")
+
+                image_bytes = await resp.read()
+                if not image_bytes:
+                    raise RuntimeError("custom t2i returned empty image body")
+                import tempfile
+
+                with tempfile.NamedTemporaryFile(prefix="rss_t2i_", suffix=".png", delete=False) as tmp:
+                    tmp.write(image_bytes)
+                    return tmp.name
 
     async def _call_html_render(self, render_func, html: str):
         if self._html_render_accepts_data_arg(render_func):
@@ -1333,10 +1418,337 @@ class FeedDispatcher:
         return self._create_message_chain(lines)
 
     async def _build_aggregate_digest_image_payload(self, digest: dict[str, Any]):
+        if str(getattr(self._config, "t2i_url", "") or "").strip():
+            try:
+                html = self._build_digest_newspaper_html(digest)
+                image_result = await self.html_render(html)
+                return self._as_image_result_if_possible(digest, image_result)
+            except Exception as exc:
+                logger.warning("aggregate digest t2i render failed, fallback to local Pillow: %s", exc)
         prepared = await self._prepare_aggregate_digest_images(digest)
         image_path = await self._render_file(self._render_aggregate_digest_image_file, prepared)
         chain = self._build_local_image_only_chain(image_path)
         return self._as_chain_result_if_possible(prepared, chain)
+
+    @staticmethod
+    def _clean_digest_summary(title: str, raw: str) -> str:
+        text = str(raw or "").strip()
+        if not text:
+            return ""
+        text = re.sub(r"来源\s*[↗→]?\s*查看完整速递\s*[↗→]?", "", text)
+        text = re.sub(r"查看完整速递\s*[↗→]?", "", text)
+        text = re.sub(r"\s+", " ", text).strip()
+        if title and text.startswith(title):
+            text = text[len(title):].strip(" ·-—:：")
+        if title:
+            text = text.replace(title, "", 1).strip()
+        return text
+
+    def _build_digest_newspaper_html(self, digest: dict[str, Any]) -> str:
+        raw_title = str(digest.get("title", "") or "").strip()
+        window_end = str(digest.get("window_end_text", "") or "").strip()
+        date_label = window_end.split(" ")[0] if window_end else ""
+        explicit_theme = str(digest.get("theme", "") or "").strip().lower()
+        if explicit_theme in {"morning", "light"}:
+            is_morning = True
+        elif explicit_theme in {"evening", "dark", "rose"}:
+            is_morning = False
+        elif "早报" in raw_title:
+            is_morning = True
+        elif "晚报" in raw_title:
+            is_morning = False
+        else:
+            hour = 8
+            if " " in window_end and ":" in window_end:
+                try:
+                    hour = int(window_end.split(" ", 1)[1].split(":", 1)[0])
+                except ValueError:
+                    hour = 8
+            is_morning = hour < 14
+
+        brand = escape(str(digest.get("brand", "") or "☄️ 哈雷卫星简报").strip())
+        title = escape(raw_title or ("12小时AI生态早报" if is_morning else "12小时AI生态晚报"))
+        subtitle = escape(str(digest.get("subtitle", "") or "").strip())
+        quote = escape(str(digest.get("quote", "") or "").strip())
+        perks = [str(x).strip() for x in list(digest.get("perks", []) or digest.get("tldr", []) or []) if str(x).strip()]
+
+        sections = [s for s in list(digest.get("sections", []) or []) if isinstance(s, dict)]
+        links = [l for l in list(digest.get("links", []) or []) if isinstance(l, dict)]
+        sources = []
+        for s in sections:
+            src = str(s.get("source", "") or "").strip()
+            if src and src not in sources:
+                sources.append(src)
+        for l in links:
+            src = str(l.get("source", "") or "").strip()
+            if src and src not in sources:
+                sources.append(src)
+
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        order: list[str] = []
+        for sec in sections:
+            cat = str(sec.get("category", "") or "其他动态").strip()
+            if cat not in grouped:
+                grouped[cat] = []
+                order.append(cat)
+            grouped[cat].append(sec)
+
+        if is_morning:
+            bg_svg = (
+                "<svg class='bg-art' viewBox='0 0 600 960' preserveAspectRatio='xMidYMin slice' xmlns='http://www.w3.org/2000/svg'>"
+                "<defs>"
+                "<linearGradient id='m-tail-1' x1='0%' y1='100%' x2='100%' y2='0%'>"
+                "<stop offset='0%' stop-color='#38bdf8' stop-opacity='0'/>"
+                "<stop offset='50%' stop-color='#0ea5e9' stop-opacity='0.34'/>"
+                "<stop offset='100%' stop-color='#0284c7' stop-opacity='0.92'/></linearGradient>"
+                "<linearGradient id='m-tail-2' x1='0%' y1='100%' x2='100%' y2='0%'>"
+                "<stop offset='0%' stop-color='#818cf8' stop-opacity='0'/>"
+                "<stop offset='100%' stop-color='#6366f1' stop-opacity='0.48'/></linearGradient>"
+                "<linearGradient id='m-arc' x1='0%' y1='0%' x2='100%' y2='100%'>"
+                "<stop offset='0%' stop-color='#0ea5e9' stop-opacity='0.18'/>"
+                "<stop offset='100%' stop-color='#6366f1' stop-opacity='0.06'/></linearGradient>"
+                "<radialGradient id='m-glow' cx='50%' cy='50%' r='50%'>"
+                "<stop offset='0%' stop-color='#0ea5e9' stop-opacity='0.42'/>"
+                "<stop offset='60%' stop-color='#38bdf8' stop-opacity='0.12'/>"
+                "<stop offset='100%' stop-color='#0ea5e9' stop-opacity='0'/></radialGradient>"
+                "<radialGradient id='m-planet' cx='35%' cy='35%' r='65%'>"
+                "<stop offset='0%' stop-color='#e0f2fe' stop-opacity='0.75'/>"
+                "<stop offset='60%' stop-color='#bae6fd' stop-opacity='0.35'/>"
+                "<stop offset='100%' stop-color='#7dd3fc' stop-opacity='0.15'/></radialGradient>"
+                "</defs>"
+                "<ellipse cx='510' cy='58' rx='190' ry='78' transform='rotate(-18 510 58)' fill='none' stroke='#0284c7' stroke-opacity='0.11' stroke-width='1' stroke-dasharray='5 7'/>"
+                "<ellipse cx='510' cy='58' rx='150' ry='62' transform='rotate(-18 510 58)' fill='none' stroke='#6366f1' stroke-opacity='0.13' stroke-width='1'/>"
+                "<circle cx='510' cy='58' r='112' fill='none' stroke='#64748b' stroke-opacity='0.10' stroke-width='1'/>"
+                "<circle cx='510' cy='58' r='70' fill='none' stroke='#0ea5e9' stroke-opacity='0.18' stroke-width='1'/>"
+                "<circle cx='510' cy='58' r='34' fill='none' stroke='#6366f1' stroke-opacity='0.22' stroke-width='1' stroke-dasharray='2 3'/>"
+                "<path d='M250,158 Q400,106 526,46' fill='none' stroke='url(#m-tail-1)' stroke-width='3.8' stroke-linecap='round'/>"
+                "<path d='M315,146 Q425,102 526,46' fill='none' stroke='url(#m-tail-2)' stroke-width='1.7' stroke-linecap='round'/>"
+                "<path d='M365,164 Q455,120 526,46' fill='none' stroke='url(#m-tail-2)' stroke-width='1.0' stroke-linecap='round' opacity='0.65'/>"
+                "<circle cx='526' cy='46' r='26' fill='url(#m-glow)'/><circle cx='526' cy='46' r='5.2' fill='#0284c7'/><circle cx='526' cy='46' r='2.3' fill='#f0f9ff'/>"
+                "<path d='M18,295 Q68,268 112,248' fill='none' stroke='url(#m-tail-1)' stroke-width='1.4' stroke-linecap='round' opacity='0.55'/>"
+                "<circle cx='112' cy='248' r='2' fill='#0ea5e9' fill-opacity='0.7'/>"
+                "<circle cx='34' cy='885' r='64' fill='url(#m-planet)' opacity='0.55'/>"
+                "<ellipse cx='34' cy='885' rx='98' ry='22' transform='rotate(-16 34 885)' fill='none' stroke='#0284c7' stroke-opacity='0.14' stroke-width='1.2'/>"
+                "<g stroke='#0284c7' stroke-opacity='0.12' stroke-width='0.9' fill='none'>"
+                "<path d='M448,380 L512,420 L558,392 L542,472 L488,495 Z'/><path d='M512,420 L488,495'/>"
+                "<path d='M42,540 L92,585 L68,648 L128,622'/></g>"
+                "<g fill='#0284c7' fill-opacity='0.35'>"
+                "<circle cx='448' cy='380' r='2'/><circle cx='512' cy='420' r='2.5'/><circle cx='558' cy='392' r='1.8'/>"
+                "<circle cx='542' cy='472' r='2.2'/><circle cx='488' cy='495' r='1.8'/><circle cx='42' cy='540' r='2'/>"
+                "<circle cx='92' cy='585' r='2.2'/><circle cx='68' cy='648' r='1.7'/><circle cx='128' cy='622' r='1.9'/></g>"
+                "<g transform='translate(546,162) rotate(-28)' opacity='0.32' stroke='#0284c7' fill='none' stroke-width='1.2'>"
+                "<rect x='-18' y='-4' width='12' height='8' fill='#bae6fd' fill-opacity='0.5'/>"
+                "<rect x='6' y='-4' width='12' height='8' fill='#bae6fd' fill-opacity='0.5'/>"
+                "<rect x='-4' y='-5' width='8' height='10' rx='1' fill='#0284c7' fill-opacity='0.4'/>"
+                "<line x1='-6' y1='0' x2='-4' y2='0'/><line x1='4' y1='0' x2='6' y2='0'/></g>"
+                "<circle cx='590' cy='920' r='160' fill='none' stroke='url(#m-arc)' stroke-width='1.2' stroke-dasharray='4 6'/>"
+                "<circle cx='590' cy='920' r='110' fill='none' stroke='#6366f1' stroke-opacity='0.09' stroke-width='1'/>"
+                "<path d='M436,18 l2,4.6 l4.6,2 l-4.6,2 l-2,4.6 l-2,-4.6 l-4.6,-2 l4.6,-2 z' fill='#0284c7' fill-opacity='0.48'/>"
+                "<path d='M564,122 l1.5,3.5 l3.5,1.5 l-3.5,1.5 l-1.5,3.5 l-1.5,-3.5 l-3.5,-1.5 l3.5,-1.5 z' fill='#6366f1' fill-opacity='0.42'/>"
+                "<path d='M36,148 l1.4,3.2 l3.2,1.4 l-3.2,1.4 l-1.4,3.2 l-1.4,-3.2 l-3.2,-1.4 l3.2,-1.4 z' fill='#0ea5e9' fill-opacity='0.38'/>"
+                "<path d='M552,690 l1.8,4 l4,1.8 l-4,1.8 l-1.8,4 l-1.8,-4 l-4,-1.8 l4,-1.8 z' fill='#0284c7' fill-opacity='0.36'/>"
+                "<path d='M26,760 l1.4,3.2 l3.2,1.4 l-3.2,1.4 l-1.4,3.2 l-1.4,-3.2 l-3.2,-1.4 l3.2,-1.4 z' fill='#6366f1' fill-opacity='0.32'/>"
+                "<circle cx='448' cy='26' r='2' fill='#0ea5e9' fill-opacity='0.6'/>"
+                "<circle cx='562' cy='98' r='2.4' fill='#6366f1' fill-opacity='0.45'/>"
+                "<circle cx='402' cy='62' r='1.6' fill='#38bdf8' fill-opacity='0.65'/>"
+                "<circle cx='468' cy='102' r='3' fill='none' stroke='#0284c7' stroke-opacity='0.35' stroke-width='1'/>"
+                "<circle cx='520' cy='760' r='1.8' fill='#0ea5e9' fill-opacity='0.45'/>"
+                "<circle cx='480' cy='812' r='2.2' fill='#6366f1' fill-opacity='0.35'/>"
+                "</svg>"
+            )
+            style = (
+                "*{box-sizing:border-box;margin:0;padding:0;}"
+                "body{background:#e6eef8;padding:18px 12px;font-family:'PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif;color:#1e293b;}"
+                ".card{max-width:600px;margin:0 auto;padding:24px 26px 20px;position:relative;overflow:hidden;border-radius:16px;"
+                "background:radial-gradient(circle at 86% 4%,rgba(14,165,233,.13) 0%,transparent 40%),"
+                "radial-gradient(circle at 10% 96%,rgba(99,102,241,.10) 0%,transparent 38%),#fbfdff;"
+                "border:1px solid #d5e2f0;box-shadow:0 12px 34px rgba(15,45,89,.09);}"
+                ".bg-art{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;}"
+                ".inner{position:relative;z-index:1;}"
+                ".top-pill{display:inline-flex;align-items:center;gap:6px;font-family:Consolas,monospace;font-size:10px;font-weight:700;"
+                "color:#0369a1;background:#e0f2fe;border:1px solid #bae6fd;padding:3px 10px;border-radius:99px;margin-bottom:10px;letter-spacing:.08em;}"
+                ".masthead{display:flex;justify-content:space-between;align-items:center;padding-bottom:10px;border-bottom:1.5px solid #cbd5e1;margin-bottom:14px;}"
+                ".brand{font-size:21px;font-weight:900;color:#0f2942;letter-spacing:.02em;}"
+                ".date{font-family:Consolas,monospace;font-size:11px;color:#3730a3;font-weight:700;background:#eef2ff;border:1px solid #c7d2fe;padding:3px 10px;border-radius:99px;}"
+                ".headline{font-size:31px;font-weight:900;color:#0f172a;line-height:1.18;margin-bottom:8px;letter-spacing:-.01em;}"
+                ".subtitle{font-size:13.5px;color:#475569;font-weight:500;margin-bottom:16px;}"
+                ".flow{border-top:1px solid #dce6f2;padding-top:16px;}"
+                ".flow::after{content:'';display:block;clear:both;}"
+                ".rail{float:right;width:194px;margin:0 0 14px 16px;}"
+                ".tldr-box{background:linear-gradient(180deg,#f0f7ff 0%,#ffffff 100%);border:1px solid #bae6fd;border-top:3px solid #0284c7;"
+                "border-radius:12px;padding:12px;margin-bottom:12px;box-shadow:0 4px 14px rgba(2,132,199,.07);}"
+                ".tldr-title{font-size:12px;font-weight:800;color:#0369a1;letter-spacing:.03em;margin-bottom:8px;}"
+                ".tldr-list{list-style:none;}"
+                ".tldr-list li{font-size:11.3px;line-height:1.54;color:#334155;padding-left:11px;position:relative;margin-bottom:6px;}"
+                ".tldr-list li:last-child{margin-bottom:0;}"
+                ".tldr-list li::before{content:'✦';position:absolute;left:0;color:#0ea5e9;font-size:9px;top:2px;}"
+                ".quote-box{background:linear-gradient(135deg,#eef6ff 0%,#f5f3ff 100%);color:#1e3a5f;border:1px solid #c7d9f0;"
+                "border-left:3px solid #38bdf8;border-radius:12px;padding:13px;font-size:12.5px;font-weight:700;line-height:1.56;"
+                "box-shadow:0 4px 12px rgba(14,165,233,.06);}"
+                ".sec-block{margin-bottom:15px;}"
+                ".sec-head{font-size:15px;font-weight:900;color:#0f2942;padding-bottom:4px;border-bottom:1.5px solid #dce6f2;margin-bottom:8px;overflow:hidden;}"
+                ".sec-head::before{content:'◆ ';color:#0284c7;font-size:12px;}"
+                ".bullet-list{list-style:none;}"
+                ".bullet-list li{font-size:12.7px;line-height:1.65;color:#334155;padding-left:13px;position:relative;margin-bottom:7px;}"
+                ".bullet-list li::before{content:'';position:absolute;left:0;top:7px;width:5px;height:5px;border-radius:50%;background:#0284c7;}"
+                ".bullet-list li strong{color:#0f172a;font-weight:800;}"
+                ".footer{clear:both;border-top:1px solid #dce6f2;margin-top:16px;padding-top:10px;display:flex;justify-content:space-between;font-size:10.5px;color:#64748b;}"
+                ".footer-dot{font-family:Consolas,monospace;font-weight:800;color:#0369a1;}"
+            )
+            pill_text = "☀ MORNING ORBIT · 08:30"
+            date_badge = f"{escape(date_label)} · 早报" if date_label else "早报"
+        else:
+            bg_svg = (
+                "<svg class='bg-art' viewBox='0 0 600 960' preserveAspectRatio='xMidYMin slice' xmlns='http://www.w3.org/2000/svg'>"
+                "<defs>"
+                "<linearGradient id='e-tail-1' x1='0%' y1='100%' x2='100%' y2='0%'>"
+                "<stop offset='0%' stop-color='#fb7185' stop-opacity='0'/>"
+                "<stop offset='52%' stop-color='#fb7185' stop-opacity='0.52'/>"
+                "<stop offset='100%' stop-color='#fff1f2' stop-opacity='0.96'/></linearGradient>"
+                "<linearGradient id='e-tail-2' x1='0%' y1='100%' x2='100%' y2='0%'>"
+                "<stop offset='0%' stop-color='#818cf8' stop-opacity='0'/>"
+                "<stop offset='100%' stop-color='#fda4af' stop-opacity='0.68'/></linearGradient>"
+                "<radialGradient id='e-glow' cx='50%' cy='50%' r='50%'>"
+                "<stop offset='0%' stop-color='#fff1f2' stop-opacity='0.65'/>"
+                "<stop offset='55%' stop-color='#fb7185' stop-opacity='0.24'/>"
+                "<stop offset='100%' stop-color='#fb7185' stop-opacity='0'/></radialGradient>"
+                "<radialGradient id='e-planet' cx='35%' cy='35%' r='65%'>"
+                "<stop offset='0%' stop-color='#fda4af' stop-opacity='0.28'/>"
+                "<stop offset='55%' stop-color='#4c1d4b' stop-opacity='0.22'/>"
+                "<stop offset='100%' stop-color='#0b1326' stop-opacity='0.05'/></radialGradient>"
+                "</defs>"
+                "<ellipse cx='510' cy='58' rx='190' ry='78' transform='rotate(-18 510 58)' fill='none' stroke='#fda4af' stroke-opacity='0.14' stroke-width='1' stroke-dasharray='5 7'/>"
+                "<ellipse cx='510' cy='58' rx='150' ry='62' transform='rotate(-18 510 58)' fill='none' stroke='#fda4af' stroke-opacity='0.20' stroke-width='1'/>"
+                "<circle cx='510' cy='58' r='112' fill='none' stroke='#cbd5e1' stroke-opacity='0.10' stroke-width='1'/>"
+                "<circle cx='510' cy='58' r='70' fill='none' stroke='#fb7185' stroke-opacity='0.28' stroke-width='1'/>"
+                "<circle cx='510' cy='58' r='34' fill='none' stroke='#fda4af' stroke-opacity='0.30' stroke-width='1' stroke-dasharray='2 3'/>"
+                "<path d='M250,158 Q400,106 526,46' fill='none' stroke='url(#e-tail-1)' stroke-width='3.8' stroke-linecap='round'/>"
+                "<path d='M315,146 Q425,102 526,46' fill='none' stroke='url(#e-tail-2)' stroke-width='1.7' stroke-linecap='round'/>"
+                "<path d='M365,164 Q455,120 526,46' fill='none' stroke='url(#e-tail-2)' stroke-width='1.0' stroke-linecap='round' opacity='0.65'/>"
+                "<circle cx='526' cy='46' r='30' fill='url(#e-glow)'/><circle cx='526' cy='46' r='4.8' fill='#fff1f2'/>"
+                "<path d='M16,300 Q66,272 114,250' fill='none' stroke='url(#e-tail-1)' stroke-width='1.5' stroke-linecap='round' opacity='0.58'/>"
+                "<circle cx='114' cy='250' r='2.1' fill='#fff1f2' fill-opacity='0.85'/>"
+                "<circle cx='34' cy='885' r='64' fill='url(#e-planet)'/>"
+                "<ellipse cx='34' cy='885' rx='98' ry='22' transform='rotate(-16 34 885)' fill='none' stroke='#fda4af' stroke-opacity='0.20' stroke-width='1.2'/>"
+                "<g stroke='#fda4af' stroke-opacity='0.15' stroke-width='0.9' fill='none'>"
+                "<path d='M448,380 L512,420 L558,392 L542,472 L488,495 Z'/><path d='M512,420 L488,495'/>"
+                "<path d='M42,540 L92,585 L68,648 L128,622'/></g>"
+                "<g fill='#fff1f2' fill-opacity='0.65'>"
+                "<circle cx='448' cy='380' r='1.9'/><circle cx='512' cy='420' r='2.4'/><circle cx='558' cy='392' r='1.7'/>"
+                "<circle cx='542' cy='472' r='2.1'/><circle cx='488' cy='495' r='1.7'/><circle cx='42' cy='540' r='1.9'/>"
+                "<circle cx='92' cy='585' r='2.1'/><circle cx='68' cy='648' r='1.6'/><circle cx='128' cy='622' r='1.8'/></g>"
+                "<g transform='translate(546,162) rotate(-28)' opacity='0.48' stroke='#fda4af' fill='none' stroke-width='1.2'>"
+                "<rect x='-18' y='-4' width='12' height='8' fill='#fb7185' fill-opacity='0.22'/>"
+                "<rect x='6' y='-4' width='12' height='8' fill='#fb7185' fill-opacity='0.22'/>"
+                "<rect x='-4' y='-5' width='8' height='10' rx='1' fill='#fda4af' fill-opacity='0.35'/>"
+                "<line x1='-6' y1='0' x2='-4' y2='0'/><line x1='4' y1='0' x2='6' y2='0'/></g>"
+                "<circle cx='590' cy='920' r='160' fill='none' stroke='#fb7185' stroke-opacity='0.14' stroke-width='1.2' stroke-dasharray='4 6'/>"
+                "<circle cx='590' cy='920' r='110' fill='none' stroke='#fda4af' stroke-opacity='0.11' stroke-width='1'/>"
+                "<g fill='#ffffff'>"
+                "<circle cx='215' cy='38' r='1.2' fill-opacity='0.58'/><circle cx='145' cy='22' r='1.5' fill-opacity='0.52'/>"
+                "<circle cx='318' cy='28' r='1.2' fill-opacity='0.64'/><circle cx='78' cy='86' r='1.4' fill-opacity='0.48'/>"
+                "<circle cx='182' cy='180' r='1.1' fill-opacity='0.38'/><circle cx='340' cy='220' r='1.0' fill-opacity='0.35'/>"
+                "<circle cx='28' cy='420' r='1.3' fill-opacity='0.45'/><circle cx='572' cy='320' r='1.2' fill-opacity='0.42'/>"
+                "<circle cx='548' cy='580' r='1.4' fill-opacity='0.48'/><circle cx='26' cy='690' r='1.1' fill-opacity='0.40'/>"
+                "<circle cx='240' cy='910' r='1.2' fill-opacity='0.38'/><circle cx='420' cy='885' r='1.0' fill-opacity='0.35'/></g>"
+                "<path d='M436,18 l2,4.6 l4.6,2 l-4.6,2 l-2,4.6 l-2,-4.6 l-4.6,-2 l4.6,-2 z' fill='#fff1f2' fill-opacity='0.88'/>"
+                "<path d='M564,122 l1.5,3.5 l3.5,1.5 l-3.5,1.5 l-1.5,3.5 l-1.5,-3.5 l-3.5,-1.5 l3.5,-1.5 z' fill='#fda4af' fill-opacity='0.78'/>"
+                "<path d='M36,148 l1.4,3.2 l3.2,1.4 l-3.2,1.4 l-1.4,3.2 l-1.4,-3.2 l-3.2,-1.4 l3.2,-1.4 z' fill='#fda4af' fill-opacity='0.58'/>"
+                "<path d='M552,690 l1.8,4 l4,1.8 l-4,1.8 l-1.8,4 l-1.8,-4 l-4,-1.8 l4,-1.8 z' fill='#fff1f2' fill-opacity='0.62'/>"
+                "<path d='M26,760 l1.4,3.2 l3.2,1.4 l-3.2,1.4 l-1.4,3.2 l-1.4,-3.2 l-3.2,-1.4 l3.2,-1.4 z' fill='#fda4af' fill-opacity='0.55'/>"
+                "<circle cx='448' cy='26' r='1.8' fill='#fda4af' fill-opacity='0.85'/>"
+                "<circle cx='562' cy='98' r='2.2' fill='#fff1f2' fill-opacity='0.72'/>"
+                "<circle cx='402' cy='62' r='1.5' fill='#ffffff' fill-opacity='0.8'/>"
+                "<circle cx='468' cy='102' r='3' fill='none' stroke='#fda4af' stroke-opacity='0.45' stroke-width='1'/>"
+                "</svg>"
+            )
+            style = (
+                "*{box-sizing:border-box;margin:0;padding:0;}"
+                "body{background:#050814;padding:18px 12px;font-family:'PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif;color:#e2e8f0;}"
+                ".card{max-width:600px;margin:0 auto;padding:24px 26px 20px;position:relative;overflow:hidden;border-radius:16px;"
+                "background:radial-gradient(circle at 86% 6%,rgba(251,113,133,.17) 0%,rgba(251,113,133,0) 38%),"
+                "radial-gradient(circle at 12% 24%,rgba(129,140,248,.11) 0%,rgba(129,140,248,0) 36%),"
+                "radial-gradient(circle at 8% 92%,rgba(251,113,133,.10) 0%,rgba(251,113,133,0) 34%),"
+                "linear-gradient(180deg,#0b1326 0%,#080f1f 55%,#070c1a 100%);"
+                "border:1px solid rgba(251,113,133,.32);box-shadow:0 12px 40px rgba(0,0,0,.65);}"
+                ".bg-art{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;}"
+                ".inner{position:relative;z-index:1;}"
+                ".top-pill{display:inline-flex;align-items:center;gap:6px;font-family:Consolas,monospace;font-size:10px;font-weight:700;"
+                "color:#fff1f2;background:rgba(251,113,133,.14);border:1px solid rgba(251,113,133,.36);padding:3px 10px;border-radius:99px;margin-bottom:10px;letter-spacing:.08em;}"
+                ".masthead{display:flex;justify-content:space-between;align-items:center;border-top:2px solid #fb7185;border-bottom:1px solid rgba(251,113,133,.30);padding:9px 0 8px;margin-bottom:14px;}"
+                ".brand{font-size:21px;font-weight:900;letter-spacing:.04em;color:#f0f9ff;text-shadow:0 0 14px rgba(251,113,133,.35);}"
+                ".date{font-family:Consolas,monospace;font-size:11px;color:#fff1f2;background:rgba(251,113,133,.16);border:1px solid rgba(251,113,133,.40);padding:3px 10px;border-radius:99px;white-space:nowrap;}"
+                ".headline{font-size:31px;font-weight:900;line-height:1.18;color:#f8fafc;margin-bottom:8px;letter-spacing:.01em;}"
+                ".subtitle{font-size:13.5px;font-weight:500;color:#cbd5e1;margin-bottom:16px;}"
+                ".flow{border-top:1px solid rgba(148,163,184,.24);padding-top:16px;}"
+                ".flow::after{content:'';display:block;clear:both;}"
+                ".rail{float:right;width:194px;margin:0 0 14px 16px;}"
+                ".tldr-box{border:1px solid rgba(251,113,133,.42);border-top:3px solid #fb7185;border-radius:12px;"
+                "padding:12px;background:rgba(12,24,48,.84);margin-bottom:12px;}"
+                ".tldr-title{font-size:12px;font-weight:800;letter-spacing:.03em;margin-bottom:8px;color:#fda4af;}"
+                ".tldr-list{list-style:none;}"
+                ".tldr-list li{font-size:11.3px;line-height:1.54;color:#e2e8f0;padding-left:11px;position:relative;margin-bottom:6px;}"
+                ".tldr-list li:last-child{margin-bottom:0;}"
+                ".tldr-list li::before{content:'✦';position:absolute;left:0;color:#fb7185;font-size:9px;top:2px;}"
+                ".quote-box{background:linear-gradient(135deg,rgba(136,19,55,.35),rgba(15,23,42,.92));border:1px solid rgba(253,164,175,.35);"
+                "border-left:3px solid #fb7185;border-radius:12px;padding:13px;font-size:12.5px;font-weight:700;line-height:1.54;color:#f8fafc;}"
+                ".sec-block{margin-bottom:15px;}"
+                ".sec-head{font-size:15px;font-weight:800;color:#f8fafc;padding-bottom:4px;border-bottom:1px solid rgba(251,113,133,.32);margin-bottom:8px;overflow:hidden;letter-spacing:.02em;}"
+                ".sec-head::before{content:'◆ ';color:#fb7185;font-size:12px;}"
+                ".bullet-list{list-style:none;}"
+                ".bullet-list li{font-size:12.7px;line-height:1.65;color:#cbd5e1;padding-left:12px;position:relative;margin-bottom:7px;}"
+                ".bullet-list li::before{content:'•';position:absolute;left:0;color:#fb7185;font-weight:900;}"
+                ".bullet-list li strong{color:#f8fafc;font-weight:800;}"
+                ".footer{clear:both;border-top:1px solid rgba(251,113,133,.25);margin-top:16px;padding-top:10px;display:flex;justify-content:space-between;font-size:10.5px;color:#94a3b8;}"
+                ".footer-dot{font-family:Consolas,monospace;font-weight:700;color:#fda4af;letter-spacing:.06em;}"
+            )
+            pill_text = "☾ EVENING ORBIT · 20:30"
+            date_badge = f"{escape(date_label)} · 晚报" if date_label else "晚报"
+
+        rail_html = ""
+        if perks or quote:
+            parts = []
+            if perks:
+                li_html = "".join(f"<li>{escape(x)}</li>" for x in perks[:8])
+                parts.append(f"<div class='tldr-box'><div class='tldr-title'>🎁 福利雷达 · 额度/重置</div><ul class='tldr-list'>{li_html}</ul></div>")
+            if quote:
+                parts.append(f"<div class='quote-box'>“{quote}”</div>")
+            rail_html = f"<div class='rail'>{''.join(parts)}</div>"
+
+        sec_html_parts = []
+        if order:
+            for cat in order:
+                items = grouped[cat]
+                lis = []
+                for sec in items:
+                    raw_t = str(sec.get("title", "") or "").strip()
+                    raw_b = self._clean_digest_summary(raw_t, sec.get("summary", "") or sec.get("content", ""))
+                    if raw_t and raw_b:
+                        lis.append(f"<li><strong>{escape(raw_t)}</strong> — {escape(raw_b)}</li>")
+                    elif raw_t:
+                        lis.append(f"<li><strong>{escape(raw_t)}</strong></li>")
+                    elif raw_b:
+                        lis.append(f"<li>{escape(raw_b)}</li>")
+                sec_html_parts.append(
+                    f"<div class='sec-block'><div class='sec-head'>{escape(cat)}</div>"
+                    f"<ul class='bullet-list'>{''.join(lis)}</ul></div>"
+                )
+        else:
+            raw_content = escape(str(digest.get("content", "") or "").strip())
+            sec_html_parts.append(f"<div class='sec-block'><p style='font-size:13px;line-height:1.7;white-space:pre-wrap;'>{raw_content}</p></div>")
+
+        src_text = " · ".join(sources[:4]) if sources else "RSS"
+        return (
+            f"<html><head><meta charset='utf-8' /><style>{style}</style></head><body>"
+            f"<div class='card'>{bg_svg}<div class='inner'>"
+            f"<div class='top-pill'>{pill_text}</div>"
+            f"<div class='masthead'><span class='brand'>{brand}</span><span class='date'>{date_badge}</span></div>"
+            f"<div class='headline'>{title}</div>"
+            + (f"<div class='subtitle'>{subtitle}</div>" if subtitle else "")
+            + f"<div class='flow'>{rail_html}{''.join(sec_html_parts)}</div>"
+            + f"<div class='footer'><span>信源：{escape(src_text)}</span><span class='footer-dot'>☄ HALLEY STATION</span></div>"
+            + "</div></div></body></html>"
+        )
 
     async def _prepare_aggregate_digest_images(self, digest: dict[str, Any]) -> dict[str, Any]:
         if not bool(digest.get("include_images", True)):

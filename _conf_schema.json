@@ -370,7 +370,7 @@
   },
   "daily_digests": {
     "type": "template_list",
-    "description": "日报任务配置",
+    "description": "日报/早晚报任务配置（推荐 08:30 早报 / 20:30 晚报，各 window_hours=12）",
     "templates": {
       "daily_digest": {
         "name": "日报任务",
@@ -580,6 +580,17 @@
       "image"
     ],
     "description": "消息渲染模式：text(纯文本+链接) / image(图文卡片)"
+  },
+  "t2i_url": {
+    "type": "string",
+    "default": "",
+    "description": "自定义 AstrBot T2I 服务地址（留空则使用 AstrBot 内置 html_render）",
+    "hint": "示例：http://127.0.0.1:8080 或 http://127.0.0.1:8080/text2img；仅在 render_mode=image 时生效。"
+  },
+  "t2i_timeout_seconds": {
+    "type": "int",
+    "default": 30,
+    "description": "自定义 T2I 服务请求超时时间（秒）"
   },
   "display_source": {
     "type": "bool",

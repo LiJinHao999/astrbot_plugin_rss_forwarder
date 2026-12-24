@@ -16,12 +16,18 @@ class ConfigValidationError(ValueError):
 
 
 DEFAULT_DAILY_DIGEST_PROMPT = (
-    "请根据以下 RSS 条目生成一份简体中文日报，严格输出纯文本编号列表。\n"
+    "请根据以下 RSS 条目生成一份简体中文「哈雷卫星简报」，严格只返回 JSON（不要 Markdown 代码块）。\n"
+    "输出格式：{{\"brand\":\"☄️ 哈雷卫星简报\",\"title\":\"12小时AI生态简报\","
+    "\"subtitle\":\"副标题\",\"quote\":\"一句话行业点评\","
+    "\"perks\":[\"福利/额度重置条目\"],"
+    "\"sections\":[{{\"category\":\"模型发布与开源\",\"source\":\"来源\","
+    "\"title\":\"中文短标题\",\"summary\":\"中文核心摘要\"}}]}}\n"
     "要求：\n"
-    "1) 只输出编号列表，不要导语、总结、分类标题或 Markdown 代码块；\n"
-    "2) 最多输出 {max_items} 条；\n"
-    "3) 每条一句话，优先保留来源信息；\n"
-    "4) 如果多条内容高度相近，可合并为一条更准确的概述。\n\n"
+    "1) 全部内容翻译为简体中文（专有名词、模型名、价格可保留），严禁输出“已合并重复报道”等元备注；\n"
+    "2) 多源报道同一事件时自动去重合并；\n"
+    "3) 优先把免费额度、用量重置、限时免费、Credit 领取等信息提炼到 perks（福利雷达），无则留空数组；\n"
+    "4) sections 按合理主题分类（如模型发布与开源 / 产品与开发工具 / 服务可用性与生态 / 价格变动与套餐权益），保留价格变动具体数字；\n"
+    "5) 最多输出 {max_items} 条，不要截断关键数字或结论。\n\n"
     "统计窗口：{window_start} 至 {window_end}\n"
     "条目：\n{items}"
 )
@@ -157,6 +163,8 @@ class RSSConfig:
     startup_delay_seconds: int = 45
     render_mode: str = "text"
     display_source: bool = True
+    t2i_url: str = ""
+    t2i_timeout_seconds: int = 30
     display_time: bool = True
     display_link: bool = True
     summary_max_chars: int = 280
@@ -377,6 +385,8 @@ class RSSConfig:
             startup_delay_seconds=int(runtime_conf.get("startup_delay_seconds", 45)),
             render_mode=str(runtime_conf.get("render_mode", "text")).strip() or "text",
             display_source=bool(runtime_conf.get("display_source", True)),
+            t2i_url=str(runtime_conf.get("t2i_url", "") or "").strip(),
+            t2i_timeout_seconds=int(runtime_conf.get("t2i_timeout_seconds", 30)),
             display_time=bool(runtime_conf.get("display_time", True)),
             display_link=bool(runtime_conf.get("display_link", True)),
             summary_max_chars=int(runtime_conf.get("summary_max_chars", 280)),
@@ -586,6 +596,12 @@ class RSSConfig:
             raise ConfigValidationError("render_mode 必须是 text 或 image")
         if self.summary_max_chars <= 0:
             raise ConfigValidationError("summary_max_chars 必须 > 0")
+        if self.t2i_timeout_seconds <= 0:
+            raise ConfigValidationError("t2i_timeout_seconds 必须 > 0")
+        if self.t2i_url and not (
+            self.t2i_url.startswith("http://") or self.t2i_url.startswith("https://")
+        ):
+            raise ConfigValidationError("t2i_url 必须以 http:// 或 https:// 开头")
         if self.llm_enabled and not self.llm_profile:
             raise ConfigValidationError("llm_enabled=true 时 llm_profile 不能为空")
         if not self.timezone:

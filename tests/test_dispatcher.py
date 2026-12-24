@@ -468,6 +468,40 @@ class DispatcherTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(set(storage.confirms)), 2)
         dispatcher.html_render.assert_awaited_once()
 
+    def test_build_card_html_uses_newspaper_style(self):
+        config = self._build_config()
+        dispatcher = FeedDispatcher(context=_FakeContext(), config=config, storage=_FakeStorage())
+        html = dispatcher._build_card_html({
+            "title": "AI 接口更新",
+            "source": "TechDaily",
+            "published_at": "2026-12-24 10:00",
+            "summary": "这是一段摘要正文。",
+            "link": "https://example.invalid/post",
+        })
+        self.assertIn("class='paper'", html)
+        self.assertIn("class='masthead'", html)
+        self.assertIn("class='rail'", html)
+        self.assertIn("AI 接口更新", html)
+        self.assertIn("TechDaily", html)
+
+    async def test_html_render_uses_custom_t2i_url_when_configured(self):
+        config = self._build_config()
+        config.t2i_url = "http://127.0.0.1:8080"
+        context = _FakeContext()
+        context.html_render = AsyncMock(return_value="should-not-be-called")
+        dispatcher = FeedDispatcher(context=context, config=config, storage=_FakeStorage())
+        dispatcher._render_with_custom_t2i = AsyncMock(return_value="http://127.0.0.1:8080/text2img/abc123")
+        result = await dispatcher.html_render("<html></html>")
+        self.assertEqual(result, "http://127.0.0.1:8080/text2img/abc123")
+        dispatcher._render_with_custom_t2i.assert_awaited_once_with("<html></html>", "http://127.0.0.1:8080")
+        context.html_render.assert_not_awaited()
+
+    def test_config_validates_t2i_url_scheme(self):
+        config = self._build_config()
+        config.t2i_url = "ftp://127.0.0.1:8080"
+        with self.assertRaises(config_module.ConfigValidationError):
+            config.validate()
+
     async def test_pil_render_runs_outside_event_loop(self):
         import threading
         dispatcher = FeedDispatcher(context=_FakeContext(), config=self._build_config(), storage=_FakeStorage())

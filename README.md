@@ -1,6 +1,37 @@
-# astrbot_plugin_rss_forwarder（中文）
+# ☄️ 哈雷卫星简报 (`astrbot_plugin_halley_rss_brief`)
 
-[English](./README.en.md) | [日本語](./README.ja.md)
+> 本插件为 [RhoninSeiei/astrbot_plugin_rss_forwarder](https://github.com/RhoninSeiei/astrbot_plugin_rss_forwarder) 的自用 Fork 版本（基于 `v0.11.0`，当前版本 `v0.11.0-halley.1`）。
+
+## 相比上游的改动
+
+1. **可选对接自定义 AstrBot T2I 服务**
+   - `_conf_schema.json` 与 `config.py` 新增 `t2i_url`（默认 `""`）和 `t2i_timeout_seconds`（默认 `30`）。
+   - 适配标准 `astrbot-t2i-service:latest` 接口：`POST /text2img/generate` 与 `GET /text2img/data/{id}`（兼容 `data/` 前缀去重）；留空时沿用 AstrBot 内置 `html_render`，请求失败自动回退本地 Pillow / 文本。
+2. **「☄️ 哈雷卫星简报」早晚双主题渲染模板**（`dispatcher.py`）
+   - 早报（`08:30` · 浅色晴空轨道）：浅蓝白底、柔色蓝紫渐变点评框、SVG 彗星/双星轨/远景行星/星座/卫星细节。
+   - 晚报（`20:30` · 深空玫瑰绯红）：深蓝黑星空底 + 玫瑰绯红（`#fb7185`）重点色与星芒背景。
+   - 支持按 `digest.theme`、标题关键词（`早报`/`晚报`）或 `window_end_text` 小时数（`< 14` 为早报，`>= 14` 为晚报）自动切换。
+   - 右侧侧栏改为 **「🎁 福利雷达 · 额度/重置」**（优先读取 `perks` 字段，兼容 `tldr`），集中展示免费额度、用量重置与限时福利。
+   - 普通 RSS 单条卡片同步升级为类报纸排版。
+3. **默认中文简报 Prompt 升级**（`config.py`）
+   - `DEFAULT_DAILY_DIGEST_PROMPT` 改为输出结构化 JSON（`brand` / `title` / `subtitle` / `quote` / `perks` / `sections[]`），自动翻译、跨源去重、主题分类并提炼福利雷达，不再输出“已合并重复报道”等元备注。
+4. **推荐默认情报源与早晚双定时（各 12 小时）**
+   - **Ailyre AI 速递**：`https://ailyre.com/news/rss.xml`
+   - **AI Model DB / AI Frontiers**：`https://aimodeldb.com/news/rss.xml`
+   - **Zolamir 模型与价格变动**：`https://zolamir.com/en/models/rss.xml`
+   - 早报：`08:30`（`window_hours=12`，覆盖昨晚 20:30 – 今早 08:30）
+   - 晚报：`20:30`（`window_hours=12`，覆盖今早 08:30 – 今晚 20:30）
+
+## 渲染效果示例
+
+<p align="center">
+  <img src="./docs/assets/halley-morning-example.png" alt="哈雷卫星简报 早报浅色示例" width="46%">
+  <img src="./docs/assets/halley-evening-example.png" alt="哈雷卫星简报 晚报深色示例" width="46%">
+</p>
+
+---
+
+以下为上游 `astrbot_plugin_rss_forwarder` 原有说明文档：
 
 <p align="center">
   <img src="./logo.png" alt="AstrBot RSS Forwarder Logo" width="128">

@@ -23,9 +23,9 @@ from .subscription_discovery import discover_feed
 
 @register(
     "astrbot_plugin_rss_forwarder",
-    "AstrBot RSS Forwarder",
-    "面向 AstrBot 的 RSS/RSSHub/Twitter 推送编排插件",
-    "0.11.0",
+    "☄️ 哈雷卫星简报 (RSS Forwarder Fork)",
+    "面向 AstrBot 的 RSS/RSSHub/Twitter 推送编排插件（自用 Fork）",
+    "0.11.0-halley.1",
 )
 class RSSPlugin(Star, RSSCommands):
     def __init__(self, context: Context, config=None):

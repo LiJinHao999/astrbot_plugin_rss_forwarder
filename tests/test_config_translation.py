@@ -450,7 +450,7 @@ class ConfigTranslationTests(unittest.TestCase):
     def test_metadata_version_matches_runtime_registration(self):
         metadata_text = Path("metadata.yaml").read_text(encoding="utf-8")
         metadata_match = re.search(
-            r"(?m)^version:\s*(v?\d+\.\d+\.\d+)\s*$",
+            r"(?m)^version:\s*(v?\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)\s*$",
             metadata_text,
         )
         self.assertIsNotNone(metadata_match)
