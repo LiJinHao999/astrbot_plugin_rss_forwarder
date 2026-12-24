@@ -7,7 +7,7 @@
   },
   "feeds": {
     "type": "template_list",
-    "description": "RSS/Twitter 源配置（留空时自动加载 3 个默认 AI 情报源）",
+    "description": "RSS/Twitter 源配置",
     "default": [
       {
         "__template_key": "rss_feed",
