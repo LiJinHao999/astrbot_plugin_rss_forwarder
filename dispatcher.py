@@ -26,6 +26,17 @@ from .daily_digest_image import DailyDigestImageRenderer
 
 _DIGEST_BULLET_INLINE_TITLE_MAX = 26
 
+# 长图背景：主视觉固定在顶部，星野/彗尾/轨道按固定像素平铺，不随卡片高度拉伸。
+_DIGEST_BG_CSS = (
+    ".bg-art{position:absolute;left:0;top:0;width:100%;height:auto;display:block;pointer-events:none;z-index:0;}"
+    ".bg-sky{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:0;}"
+    ".bg-veil{position:absolute;inset:0;pointer-events:none;z-index:0;}"
+    ".bg-bot{position:absolute;right:-70px;bottom:-58px;width:420px;height:320px;pointer-events:none;z-index:0;}"
+    ".edge{position:absolute;top:16px;bottom:16px;width:0;border-left:1px dashed var(--rail);z-index:0;}"
+    ".edge-l{left:11px;}"
+    ".edge-r{right:11px;}"
+)
+
 
 @dataclass(slots=True)
 class DispatchResult:
@@ -1465,6 +1476,118 @@ class FeedDispatcher:
             text = text.replace(title, "", 1).strip()
         return text
 
+    def _digest_background_scaffold(self, *, is_morning: bool, hero: str) -> str:
+        if is_morning:
+            star = "#0369a1"
+            star_soft = "#6366f1"
+            streak = "#0ea5e9"
+            orbit = "#0284c7"
+            planet_fill = "#7dd3fc"
+            planet_edge = "#0284c7"
+            star_op = ".45"
+            streak_op = ".26"
+            veil = (
+                "radial-gradient(circle at 86% 4%,rgba(14,165,233,.13) 0%,transparent 40%),"
+                "radial-gradient(circle at 10% 96%,rgba(99,102,241,.10) 0%,transparent 38%),"
+                "radial-gradient(circle at 90% 52%,rgba(56,189,248,.08) 0%,transparent 34%),"
+                "radial-gradient(circle at 12% 30%,rgba(129,140,248,.07) 0%,transparent 32%)"
+            )
+        else:
+            star = "#ffffff"
+            star_soft = "#fda4af"
+            streak = "#fb7185"
+            orbit = "#fb7185"
+            planet_fill = "#fda4af"
+            planet_edge = "#fb7185"
+            star_op = ".62"
+            streak_op = ".34"
+            veil = (
+                "radial-gradient(circle at 86% 6%,rgba(251,113,133,.17) 0%,rgba(251,113,133,0) 38%),"
+                "radial-gradient(circle at 12% 24%,rgba(129,140,248,.11) 0%,rgba(129,140,248,0) 36%),"
+                "radial-gradient(circle at 8% 92%,rgba(251,113,133,.10) 0%,rgba(251,113,133,0) 34%),"
+                "radial-gradient(circle at 84% 58%,rgba(56,189,248,.07) 0%,rgba(56,189,248,0) 32%)"
+            )
+        stars = (
+            f"<g fill='{star}' fill-opacity='{star_op}'>"
+            "<circle cx='18' cy='26' r='1.1'/><circle cx='62' cy='14' r='.8'/>"
+            "<circle cx='104' cy='38' r='1.4'/><circle cx='148' cy='20' r='.9'/>"
+            "<circle cx='196' cy='44' r='1.2'/><circle cx='228' cy='16' r='.7'/>"
+            "<circle cx='34' cy='74' r='.9'/><circle cx='86' cy='92' r='1.3'/>"
+            "<circle cx='132' cy='68' r='.8'/><circle cx='176' cy='110' r='1.1'/>"
+            "<circle cx='214' cy='86' r='.9'/><circle cx='12' cy='132' r='1.2'/>"
+            "<circle cx='58' cy='158' r='.8'/><circle cx='108' cy='140' r='1'/>"
+            "<circle cx='154' cy='176' r='1.3'/><circle cx='202' cy='150' r='.9'/>"
+            "<circle cx='232' cy='196' r='.8'/><circle cx='26' cy='204' r='1'/>"
+            "<circle cx='74' cy='222' r='.9'/><circle cx='126' cy='206' r='1.2'/>"
+            "<circle cx='170' cy='228' r='.8'/><circle cx='218' cy='232' r='1.1'/>"
+            "<circle cx='96' cy='16' r='.7'/><circle cx='44' cy='116' r='.7'/>"
+            "<path d='M180,58 l1.3,3.2 l3.2,1.3 l-3.2,1.3 l-1.3,3.2 l-1.3,-3.2 l-3.2,-1.3 l3.2,-1.3 z'"
+            " fill-opacity='.55'/>"
+            "</g>"
+            f"<g fill='{star_soft}' fill-opacity='.5'>"
+            "<circle cx='140' cy='118' r='1.6'/><circle cx='206' cy='30' r='1.4'/>"
+            "<circle cx='30' cy='168' r='1.5'/><circle cx='118' cy='236' r='1.3'/>"
+            "<circle cx='236' cy='120' r='1.2'/>"
+            "<path d='M66,196 l1.1,2.7 l2.7,1.1 l-2.7,1.1 l-1.1,2.7 l-1.1,-2.7 l-2.7,-1.1 l2.7,-1.1 z'/>"
+            "</g>"
+        )
+        return (
+            "<svg class='bg-sky' xmlns='http://www.w3.org/2000/svg' width='100%' height='100%'>"
+            "<defs>"
+            "<pattern id='dg-stars' width='240' height='240' patternUnits='userSpaceOnUse'>"
+            f"{stars}"
+            "</pattern>"
+            "<linearGradient id='dg-streak' x1='0%' y1='0%' x2='100%' y2='0%'>"
+            f"<stop offset='0%' stop-color='{streak}' stop-opacity='0'/>"
+            f"<stop offset='100%' stop-color='{streak}' stop-opacity='{streak_op}'/>"
+            "</linearGradient>"
+            "<pattern id='dg-streaks' width='620' height='780' patternUnits='userSpaceOnUse'>"
+            "<path d='M30,262 L172,196 L172,202 Z' fill='url(#dg-streak)'/>"
+            "<path d='M352,676 L486,612 L486,617 Z' fill='url(#dg-streak)'/>"
+            "<path d='M150,58 L268,12 L268,16 Z' fill='url(#dg-streak)'/>"
+            f"<g fill='{streak}' fill-opacity='{streak_op}'>"
+            "<circle cx='172' cy='199' r='2.2'/><circle cx='486' cy='614' r='1.8'/>"
+            "<circle cx='268' cy='14' r='1.6'/></g>"
+            "</pattern>"
+            "<pattern id='dg-orbits' width='600' height='900' patternUnits='userSpaceOnUse'>"
+            f"<circle cx='620' cy='120' r='260' fill='none' stroke='{orbit}' stroke-opacity='.10'"
+            " stroke-width='1' stroke-dasharray='4 9'/>"
+            f"<circle cx='620' cy='120' r='190' fill='none' stroke='{orbit}' stroke-opacity='.07'"
+            " stroke-width='1'/>"
+            f"<circle cx='-40' cy='640' r='230' fill='none' stroke='{orbit}' stroke-opacity='.09'"
+            " stroke-width='1' stroke-dasharray='3 8'/>"
+            f"<circle cx='-40' cy='640' r='150' fill='none' stroke='{orbit}' stroke-opacity='.06'"
+            " stroke-width='1'/>"
+            "</pattern>"
+            "</defs>"
+            "<rect width='100%' height='100%' fill='url(#dg-orbits)'/>"
+            "<rect width='100%' height='100%' fill='url(#dg-stars)'/>"
+            "<rect width='100%' height='100%' fill='url(#dg-streaks)'/>"
+            "</svg>"
+            f"<div class='bg-veil' style='background:{veil};'></div>"
+            f"{hero}"
+            "<svg class='bg-bot' xmlns='http://www.w3.org/2000/svg' viewBox='0 0 420 320'>"
+            "<defs><radialGradient id='dg-planet' cx='36%' cy='32%' r='70%'>"
+            f"<stop offset='0%' stop-color='{planet_fill}' stop-opacity='.34'/>"
+            f"<stop offset='60%' stop-color='{planet_fill}' stop-opacity='.12'/>"
+            f"<stop offset='100%' stop-color='{planet_edge}' stop-opacity='.05'/>"
+            "</radialGradient></defs>"
+            "<circle cx='46' cy='306' r='120' fill='url(#dg-planet)'/>"
+            f"<ellipse cx='46' cy='306' rx='172' ry='36' transform='rotate(-15 46 306)' fill='none'"
+            f" stroke='{planet_edge}' stroke-opacity='.20' stroke-width='1.2'/>"
+            f"<ellipse cx='46' cy='306' rx='204' ry='46' transform='rotate(-15 46 306)' fill='none'"
+            f" stroke='{planet_edge}' stroke-opacity='.09' stroke-width='1' stroke-dasharray='4 7'/>"
+            f"<g transform='translate(300,150) rotate(16)' stroke='{planet_edge}' stroke-opacity='.42'"
+            " fill='none' stroke-width='1'>"
+            f"<rect x='-16' y='-4' width='11' height='8' fill='{planet_fill}' fill-opacity='.22'/>"
+            f"<rect x='5' y='-4' width='11' height='8' fill='{planet_fill}' fill-opacity='.22'/>"
+            f"<rect x='-4' y='-4.5' width='8' height='9' rx='2' fill='{planet_fill}' fill-opacity='.3'/>"
+            "<line x1='-5' y1='0' x2='-4' y2='0'/><line x1='4' y1='0' x2='5' y2='0'/>"
+            "</g>"
+            "</svg>"
+            "<div class='edge edge-l'></div><div class='edge edge-r'></div>"
+        )
+
     def _build_digest_newspaper_html(self, digest: dict[str, Any]) -> str:
         if not digest.get("sections") and isinstance(digest.get("content"), str):
             raw_content_text = digest["content"].strip()
@@ -1605,13 +1728,12 @@ class FeedDispatcher:
                 "</svg>"
             )
             style = (
-                "*{box-sizing:border-box;margin:0;padding:0;}"
+                _DIGEST_BG_CSS
+                + "*{box-sizing:border-box;margin:0;padding:0;}"
                 "body{background:#e6eef8;padding:18px 12px;font-family:'PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif;color:#1e293b;}"
                 ".card{max-width:600px;margin:0 auto;padding:24px 26px 20px;position:relative;overflow:hidden;border-radius:16px;"
-                "background:radial-gradient(circle at 86% 4%,rgba(14,165,233,.13) 0%,transparent 40%),"
-                "radial-gradient(circle at 10% 96%,rgba(99,102,241,.10) 0%,transparent 38%),#fbfdff;"
-                "border:1px solid #d5e2f0;box-shadow:0 12px 34px rgba(15,45,89,.09);}"
-                ".bg-art{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;}"
+                "background:linear-gradient(180deg,#fbfdff 0%,#f4f9ff 58%,#eaf3fd 100%);"
+                "border:1px solid #d5e2f0;box-shadow:0 12px 34px rgba(15,45,89,.09);--rail:rgba(2,132,199,.14);}"
                 ".inner{position:relative;z-index:1;}"
                 ".top-pill{display:inline-flex;align-items:center;gap:6px;font-family:Consolas,monospace;font-size:10px;font-weight:700;"
                 "color:#0369a1;background:#e0f2fe;border:1px solid #bae6fd;padding:3px 10px;border-radius:99px;margin-bottom:10px;letter-spacing:.08em;}"
@@ -1713,15 +1835,12 @@ class FeedDispatcher:
                 "</svg>"
             )
             style = (
-                "*{box-sizing:border-box;margin:0;padding:0;}"
+                _DIGEST_BG_CSS
+                + "*{box-sizing:border-box;margin:0;padding:0;}"
                 "body{background:#050814;padding:18px 12px;font-family:'PingFang SC','Noto Sans CJK SC','Microsoft YaHei',sans-serif;color:#e2e8f0;}"
                 ".card{max-width:600px;margin:0 auto;padding:24px 26px 20px;position:relative;overflow:hidden;border-radius:16px;"
-                "background:radial-gradient(circle at 86% 6%,rgba(251,113,133,.17) 0%,rgba(251,113,133,0) 38%),"
-                "radial-gradient(circle at 12% 24%,rgba(129,140,248,.11) 0%,rgba(129,140,248,0) 36%),"
-                "radial-gradient(circle at 8% 92%,rgba(251,113,133,.10) 0%,rgba(251,113,133,0) 34%),"
-                "linear-gradient(180deg,#0b1326 0%,#080f1f 55%,#070c1a 100%);"
-                "border:1px solid rgba(251,113,133,.32);box-shadow:0 12px 40px rgba(0,0,0,.65);}"
-                ".bg-art{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;}"
+                "background:linear-gradient(180deg,#0b1326 0%,#080f1f 55%,#070c1a 100%);"
+                "border:1px solid rgba(251,113,133,.32);box-shadow:0 12px 40px rgba(0,0,0,.65);--rail:rgba(251,113,133,.16);}"
                 ".inner{position:relative;z-index:1;}"
                 ".top-pill{display:inline-flex;align-items:center;gap:6px;font-family:Consolas,monospace;font-size:10px;font-weight:700;"
                 "color:#fff1f2;background:rgba(251,113,133,.14);border:1px solid rgba(251,113,133,.36);padding:3px 10px;border-radius:99px;margin-bottom:10px;letter-spacing:.08em;}"
@@ -1756,6 +1875,8 @@ class FeedDispatcher:
             )
             pill_text = "☾ EVENING ORBIT · 20:30"
             date_badge = f"{escape(date_label)} · 晚报" if date_label else "晚报"
+
+        bg_svg = self._digest_background_scaffold(is_morning=is_morning, hero=bg_svg)
 
         rail_title = "🎁 福利雷达 · 额度/重置"
         if not perks and not quote:
