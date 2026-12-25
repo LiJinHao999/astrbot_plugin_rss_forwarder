@@ -12,10 +12,10 @@ from astrbot.api.web import error_response, json_response, request
 
 from .config import FeedConfig, RSSConfig
 from .feed_document import normalize_feed_format
+from .plugin_identity import route_prefixes
 from .source_probe import SourceProbeService
 
 
-PLUGIN_NAME = "astrbot_plugin_rss_forwarder"
 _ANONYMOUS_LOCK_KEY = "anonymous"
 _SOURCE_SCHEMES = {"http", "https"}
 _PROXY_SCHEMES = {"http", "https", "socks4", "socks5", "socks5h"}
@@ -29,18 +29,19 @@ class SourceProbeApi:
         self._active_probe_tasks: set[asyncio.Task[Any]] = set()
 
     def register(self, context: Context) -> None:
-        context.register_web_api(
-            f"/{PLUGIN_NAME}/source-probe/feeds",
-            self.list_feeds,
-            ["GET"],
-            "List RSS Forwarder sources for diagnostics",
-        )
-        context.register_web_api(
-            f"/{PLUGIN_NAME}/source-probe/run",
-            self.run_probe,
-            ["POST"],
-            "Probe RSS Forwarder source connectivity",
-        )
+        for prefix in route_prefixes(__package__):
+            context.register_web_api(
+                f"/{prefix}/source-probe/feeds",
+                self.list_feeds,
+                ["GET"],
+                "List RSS Forwarder sources for diagnostics",
+            )
+            context.register_web_api(
+                f"/{prefix}/source-probe/run",
+                self.run_probe,
+                ["POST"],
+                "Probe RSS Forwarder source connectivity",
+            )
 
     async def list_feeds(self):
         feeds = []

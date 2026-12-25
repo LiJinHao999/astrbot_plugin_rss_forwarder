@@ -144,17 +144,24 @@ class SubscriptionApiTests(unittest.IsolatedAsyncioTestCase):
 
         self.api.register(context)
 
-        self.assertEqual(context.register_web_api.call_count, 4)
+        prefixes = (
+            "astrbot_plugin_halley_rss_brief",
+            PACKAGE_NAME,
+            "astrbot_plugin_rss_forwarder",
+        )
+        expected = [
+            (f"/{prefix}/subscriptions/{name}", getattr(self.api, name), [method])
+            for prefix in prefixes
+            for name, method in (
+                ("state", "GET"), ("discover", "POST"),
+                ("create", "POST"), ("toggle", "POST"),
+            )
+        ]
+
+        self.assertEqual(context.register_web_api.call_count, len(expected))
         self.assertEqual(
             [call.args[:3] for call in context.register_web_api.call_args_list],
-            [
-                (f"/astrbot_plugin_rss_forwarder/subscriptions/{name}",
-                 getattr(self.api, name), [method])
-                for name, method in (
-                    ("state", "GET"), ("discover", "POST"),
-                    ("create", "POST"), ("toggle", "POST"),
-                )
-            ],
+            expected,
         )
 
     async def test_all_endpoints_require_login_before_reading_body_or_calling_services(self):

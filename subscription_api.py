@@ -3,6 +3,7 @@ import asyncio
 from astrbot.api.web import error_response, json_response, request
 
 from .feed_document import FeedFormatError
+from .plugin_identity import route_prefixes
 from .subscription_discovery import discover_feed
 from .subscription_management import safe_validation_error
 
@@ -16,16 +17,17 @@ class SubscriptionApi:
         self.job_status = job_status
 
     def register(self, context):
-        for route, handler, method in [
-            ("state", self.state, "GET"),
-            ("discover", self.discover, "POST"),
-            ("create", self.create, "POST"),
-            ("toggle", self.toggle, "POST"),
-        ]:
-            context.register_web_api(
-                f"/astrbot_plugin_rss_forwarder/subscriptions/{route}",
-                handler, [method], f"RSS subscription {route}",
-            )
+        for prefix in route_prefixes(__package__):
+            for route, handler, method in [
+                ("state", self.state, "GET"),
+                ("discover", self.discover, "POST"),
+                ("create", self.create, "POST"),
+                ("toggle", self.toggle, "POST"),
+            ]:
+                context.register_web_api(
+                    f"/{prefix}/subscriptions/{route}",
+                    handler, [method], f"RSS subscription {route}",
+                )
 
     async def state(self):
         if not request.username:

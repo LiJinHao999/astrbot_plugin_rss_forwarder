@@ -1414,19 +1414,20 @@ class SourceProbeApiRegistrationTests(unittest.TestCase):
         original.register(context)
         replacement.register(context)
 
-        self.assertEqual(len(context.registered_web_apis), 2)
+        prefixes = (
+            "astrbot_plugin_halley_rss_brief",
+            PACKAGE_NAME,
+            "astrbot_plugin_rss_forwarder",
+        )
+        expected = []
+        for prefix in prefixes:
+            expected.append((f"/{prefix}/source-probe/feeds", ["GET"]))
+            expected.append((f"/{prefix}/source-probe/run", ["POST"]))
+
+        self.assertEqual(len(context.registered_web_apis), len(expected))
         self.assertEqual(
             [(route, methods) for route, _handler, methods, _desc in context.registered_web_apis],
-            [
-                (
-                    "/astrbot_plugin_rss_forwarder/source-probe/feeds",
-                    ["GET"],
-                ),
-                (
-                    "/astrbot_plugin_rss_forwarder/source-probe/run",
-                    ["POST"],
-                ),
-            ],
+            expected,
         )
         self.assertIs(context.registered_web_apis[0][1].__self__, replacement)
         self.assertIs(context.registered_web_apis[1][1].__self__, replacement)
