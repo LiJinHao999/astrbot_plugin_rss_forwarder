@@ -15,6 +15,7 @@ from .config import DEFAULT_AGGREGATE_PROMPT, DEFAULT_DAILY_DIGEST_PROMPT, RSSCo
 
 _DIGEST_NUMBER_RE = re.compile(r"^\s*(?:\d{1,3}|[一二三四五六七八九十]{1,3})\s*[.、):：]\s*")
 _DIGEST_SOURCE_RE = re.compile(r"^\[([^\[\]\n]{1,40})\]\s*")
+_JSON_NUMBER_RE = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
 _SECTION_TITLE_KEYS = ("title", "heading", "name")
 _SECTION_SUMMARY_KEYS = ("summary", "content", "desc", "text")
 _LLM_RETRY_DELAYS = (1.5, 3.0, 4.0)  # 秒
@@ -168,8 +169,8 @@ class FeedPipeline:
 
         return report
 
-    @staticmethod
-    def _parse_daily_digest_json(raw_text: str) -> dict[str, Any] | None:
+    @classmethod
+    def _parse_daily_digest_json(cls, raw_text: str) -> dict[str, Any] | None:
         text = str(raw_text or "").strip()
         if not text:
             return None
@@ -182,19 +183,165 @@ class FeedPipeline:
             end = text.rfind("}")
             if start != -1 and end > start:
                 text = text[start : end + 1]
+            elif start != -1:
+                # 输出被截断：交给修复器补引号与括号，比把原文铺进版心好。
+                text = text[start:]
             else:
                 return None
-        try:
-            parsed = json.loads(text)
-        except Exception:
-            return None
+        parsed = cls._loads_with_repair(text)
         if not isinstance(parsed, dict):
             return None
         if isinstance(parsed.get("items"), list) and not isinstance(parsed.get("sections"), list):
             parsed["sections"] = parsed["items"]
-        if not any(k in parsed for k in ("sections", "perks", "quote", "brand", "subtitle")):
+        if not cls._digest_payload_usable(parsed):
             return None
         return parsed
+
+    @classmethod
+    def _digest_payload_usable(cls, parsed: dict[str, Any]) -> bool:
+        """渲染器至少要有分类正文、福利或引言之一，否则整段原文会被当成一条正文。"""
+        if cls._normalize_digest_sections(parsed.get("sections")):
+            return True
+        perks = parsed.get("perks")
+        if isinstance(perks, list) and any(str(perk).strip() for perk in perks):
+            return True
+        return bool(str(parsed.get("quote", "") or "").strip())
+
+    @classmethod
+    def _loads_with_repair(cls, text: str) -> Any:
+        try:
+            return json.loads(text)
+        except Exception as error:
+            repaired = cls._repair_json_text(text)
+            if repaired == text:
+                return None
+            try:
+                parsed = json.loads(repaired)
+            except Exception:
+                return None
+            logger.warning("daily digest json repaired after %s", error)
+            return parsed
+
+    _JSON_CONTROL_ESCAPES = {"\n": "\\n", "\r": "\\r", "\t": "\\t"}
+
+    @classmethod
+    def _repair_json_text(cls, text: str) -> str:
+        """修补模型 JSON 的常见抖动，让 json.loads 再试一次。
+
+        已确认的退化：键丢了开引号（`,perks":`）、值丢了开引号、字符串里的裸
+        换行/制表符、尾随逗号、以及截断后不配平的括号。合法 JSON 不经过这里。
+        """
+        out: list[str] = []
+        stack: list[str] = []
+        in_string = False
+        escaped = False
+        expect_value = False
+        string_start = 0
+        string_is_key = False
+        index = 0
+        length = len(text)
+        while index < length:
+            char = text[index]
+            if in_string:
+                if escaped:
+                    if char not in '"\\/bfnrtu':
+                        out.append("\\")
+                    out.append(char)
+                    escaped = False
+                elif char == "\\":
+                    out.append(char)
+                    escaped = True
+                elif char == '"':
+                    out.append(char)
+                    in_string = False
+                elif char in cls._JSON_CONTROL_ESCAPES:
+                    out.append(cls._JSON_CONTROL_ESCAPES[char])
+                else:
+                    out.append(char)
+                index += 1
+                continue
+            if char == '"':
+                out.append(char)
+                in_string = True
+                string_start = len(out) - 1
+                string_is_key = not expect_value
+                expect_value = False
+                index += 1
+                continue
+            if char in "{[":
+                stack.append(char)
+                out.append(char)
+                expect_value = char == "["
+                index += 1
+                continue
+            if char in "}]":
+                cls._drop_trailing_comma(out)
+                if stack:
+                    stack.pop()
+                out.append(char)
+                expect_value = False
+                index += 1
+                continue
+            if char == ",":
+                cls._drop_trailing_comma(out)
+                out.append(char)
+                expect_value = bool(stack) and stack[-1] == "["
+                index += 1
+                continue
+            if char == ":":
+                out.append(char)
+                expect_value = True
+                index += 1
+                continue
+            if char in " \t\r\n":
+                out.append(char)
+                index += 1
+                continue
+            # 裸 token：丢了引号的键或值，也可能是 true/false/null/数字。值可能带空格，
+            # 所以按上下文决定读到哪个分隔符为止，并丢掉损坏留下的多余收尾引号。
+            stop = index
+            if expect_value:
+                while stop < length and text[stop] not in ",}]":
+                    stop += 1
+                token = text[index:stop].rstrip()
+                if token.endswith('"'):
+                    token = token[:-1].rstrip()
+                literal = token in ("true", "false", "null") or _JSON_NUMBER_RE.fullmatch(token)
+                out.append(token if literal else f'"{token}"')
+            else:
+                while stop < length and text[stop] not in ":,}]":
+                    stop += 1
+                token = text[index:stop].strip()
+                if token.endswith('"'):
+                    token = token[:-1].strip()
+                out.append(f'"{token}"')
+            index = stop
+            expect_value = False
+        if in_string:
+            if string_is_key:
+                # 截断在键上：这个键没有值，整段丢掉，别补成 "summa"。
+                del out[string_start:]
+                cls._drop_trailing_comma(out)
+            else:
+                out.append('"')
+        if stack:
+            cls._drop_trailing_comma(out)
+        while stack:
+            out.append("}" if stack.pop() == "{" else "]")
+        return "".join(out)
+
+    @staticmethod
+    def _drop_trailing_comma(out: list[str]) -> None:
+        cursor = len(out) - 1
+        while cursor >= 0 and out[cursor].isspace():
+            cursor -= 1
+        if cursor >= 0 and out[cursor] == ",":
+            del out[cursor]
+
+    @classmethod
+    def _looks_like_digest_json(cls, text: str) -> bool:
+        value = cls._strip_code_fence(text)
+        return value.startswith("{") or ('"sections"' in value and "{" in value)
 
     @staticmethod
     def _normalize_digest_sections(raw_sections: Any) -> list[dict[str, str]]:
@@ -386,6 +533,9 @@ class FeedPipeline:
                 return None, reason
             generated_text = self._sanitize_daily_digest_text(text)
             if not generated_text:
+                return None, "invalid_payload"
+            if self._looks_like_digest_json(generated_text) and not self._parse_daily_digest_json(generated_text):
+                # 形似 JSON 却连修复都解析不了：重试比把原文当正文发出去划算。
                 return None, "invalid_payload"
             if self._expects_chinese(digest.get("prompt_template")):
                 # A Chinese feed name in a numbered source label is not a translation.

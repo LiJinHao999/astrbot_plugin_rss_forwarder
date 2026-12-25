@@ -97,6 +97,38 @@ class LlmRetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.ctx.llm_generate.await_count, 3)
         self.assertEqual(result["sections"][0]["title"], "New GPUs released")
 
+    async def test_digest_repairs_a_key_that_lost_its_opening_quote(self):
+        payload = json.dumps(
+            {
+                "brand": "🌠 哈雷卫星简报",
+                "title": "12小时AI生态简报",
+                "perks": ["混元送百亿 Tokens"],
+                "sections": [{"category": "福利雷达", "title": "混元送百亿 Tokens", "summary": "各赠100亿 tokens。"}],
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        damaged = payload.replace(',"perks":', ' ,perks":')
+        self.ctx.llm_generate = AsyncMock(
+            return_value=types.SimpleNamespace(role="assistant", completion_text=damaged),
+        )
+        result = await self.pipe.build_daily_digest_content({}, [dict(self.entry, source="A")])
+        self.assertEqual(result["engine"], "llm")
+        self.assertEqual(result["title"], "12小时AI生态简报")
+        self.assertEqual(result["perks"], ["混元送百亿 Tokens"])
+        self.assertEqual(result["sections"][0]["title"], "混元送百亿 Tokens")
+        self.assertEqual(self.ctx.llm_generate.await_count, 1)
+
+    async def test_digest_never_ships_unrepairable_json_as_the_body(self):
+        self.ctx.llm_generate = AsyncMock(
+            return_value=types.SimpleNamespace(role="assistant", completion_text='{"brand":"简报","sections": [ {,,, '),
+        )
+        result = await self.pipe.build_daily_digest_content({}, [dict(self.entry, source="A")])
+        self.assertEqual(result["engine"], "fallback")
+        self.assertEqual(result["llm_reason"], "invalid_payload")
+        self.assertNotIn('"brand"', result["content"])
+        self.assertEqual(result["sections"][0]["title"], "New GPUs released")
+
     async def test_aggregate_retries_a_transient_failure(self):
         self.ctx.llm_generate = AsyncMock(side_effect=[
             types.SimpleNamespace(role="err", completion_text=""),
