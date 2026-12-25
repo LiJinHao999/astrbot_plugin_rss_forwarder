@@ -24,9 +24,7 @@ from .pipeline import digest_sections_from_text
 from .aggregate_card_image import AggregateCardImageRenderer
 from .daily_digest_image import DailyDigestImageRenderer
 
-_DIGEST_BULLET_TITLE_MAX = 44
 _DIGEST_BULLET_INLINE_TITLE_MAX = 26
-_DIGEST_BULLET_SUMMARY_MAX = 110
 
 
 @dataclass(slots=True)
@@ -1467,13 +1465,6 @@ class FeedDispatcher:
             text = text.replace(title, "", 1).strip()
         return text
 
-    @staticmethod
-    def _clip_digest_text(text: str, limit: int) -> str:
-        value = str(text or "").strip()
-        if limit <= 0 or len(value) <= limit:
-            return value
-        return f"{value[: limit - 1].rstrip(' ，,、；;·-—')}…"
-
     def _build_digest_newspaper_html(self, digest: dict[str, Any]) -> str:
         if not digest.get("sections") and isinstance(digest.get("content"), str):
             raw_content_text = digest["content"].strip()
@@ -1799,8 +1790,8 @@ class FeedDispatcher:
                 for sec in items:
                     raw_t = str(sec.get("title", "") or "").strip()
                     raw_b = self._clean_digest_summary(raw_t, sec.get("summary", "") or sec.get("content", ""))
-                    title_text = self._clip_digest_text(raw_t, _DIGEST_BULLET_TITLE_MAX)
-                    body_text = self._clip_digest_text(raw_b, _DIGEST_BULLET_SUMMARY_MAX)
+                    title_text = raw_t
+                    body_text = raw_b
                     if title_text and body_text:
                         if len(title_text) > _DIGEST_BULLET_INLINE_TITLE_MAX:
                             lis.append(

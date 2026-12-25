@@ -486,4 +486,4 @@ AstrBot v4.24.1 已支持 Plugin Pages。在该版本中，入口可能显示页
 - `render_mode=image` 适合群内阅读体验优先的场景
 - 多个 RSS 源经常报道同一事件时，可以开启 `semantic_merge_enabled`，并在 `semantic_merge_provider_id` 中选择用于合并判断的模型
 - `prompt_template` 保持默认值即可开箱使用，若希望偏重某类信息，可在 GUI 中按需调整
-- 默认 `prompt_template` 要求“一条 bullet 只讲一个事件”，`title` 不超过 20 字、`summary` 不超过 60 字；渲染时超长 `title`（>26 字）改为标题独占一行、正文另起一行，`summary` 超过 110 字截断加 `…`，避免一条 bullet 撑满整屏
+- 默认 `prompt_template` 要求“一条 bullet 只讲一个事件”，`title` 不超过 20 字、`summary` 不超过 60 字；渲染时超长 `title`（>26 字）改为标题独占一行、正文另起一行，正文完整展示不截断

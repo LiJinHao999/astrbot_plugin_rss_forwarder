@@ -484,7 +484,7 @@ class DispatcherTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("AI 接口更新", html)
         self.assertIn("TechDaily", html)
 
-    def test_digest_bullets_clip_long_text_and_break_long_titles(self):
+    def test_digest_bullets_keep_full_text_and_break_long_titles(self):
         config = self._build_config()
         dispatcher = FeedDispatcher(context=_FakeContext(), config=config, storage=_FakeStorage())
         medium_title = "MCP 支持内联媒体，机器人插件与 JetBrains 自动化齐更新"
@@ -493,9 +493,8 @@ class DispatcherTests(unittest.IsolatedAsyncioTestCase):
             "title": "12小时AI生态简报",
             "sections": [{"category": "产品与开发工具", "title": medium_title, "summary": long_summary}],
         })
-        self.assertIn(f"<strong>{medium_title}</strong><span class='bullet-body'>", html)
-        self.assertNotIn(long_summary, html)
-        self.assertIn("…", html)
+        self.assertIn(f"<strong>{medium_title}</strong><span class='bullet-body'>{long_summary}</span>", html)
+        self.assertNotIn("…", html)
 
     async def test_html_render_uses_custom_t2i_url_when_configured(self):
         config = self._build_config()

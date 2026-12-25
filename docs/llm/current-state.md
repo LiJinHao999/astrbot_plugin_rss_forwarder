@@ -31,7 +31,7 @@
 - 日报任务可通过 `daily_digests[].llm_timeout_seconds` 单独配置 LLM 等待时间。
 - 日报与聚合的 LLM 调用在超时、异常或返回非 JSON 时按 `llm_retry_attempts`（默认 `2`，间隔 1.5/3/4 秒）重试；语言不符（`untranslated`）不重试。
 - 日报图片在模型未返回合规 JSON 时，由 `digest_sections_from_text` 把编号列表转成分类 + 加粗条目的版面，并用前几条标题填充右栏“速览”。
-- 默认日报 prompt 规定“一条 bullet 只讲一个事件”（不同事件禁止合并，仅同一事件的多源报道可合并），`title` ≤ 20 字、`summary` ≤ 60 字；渲染侧对超长 `title`（> 26 字）改为标题独占一行、正文另起一行，`summary` 超过 110 字截断加 `…`。
+- 默认日报 prompt 规定“一条 bullet 只讲一个事件”（不同事件禁止合并，仅同一事件的多源报道可合并），`title` ≤ 20 字、`summary` ≤ 60 字；渲染侧对超长 `title`（> 26 字）改为标题独占一行、正文另起一行，正文完整展示、不截断。
 
 ## 线上活跃任务记录
 
