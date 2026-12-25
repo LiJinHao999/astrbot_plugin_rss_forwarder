@@ -24,6 +24,10 @@ from .pipeline import digest_sections_from_text
 from .aggregate_card_image import AggregateCardImageRenderer
 from .daily_digest_image import DailyDigestImageRenderer
 
+_DIGEST_BULLET_TITLE_MAX = 44
+_DIGEST_BULLET_INLINE_TITLE_MAX = 26
+_DIGEST_BULLET_SUMMARY_MAX = 110
+
 
 @dataclass(slots=True)
 class DispatchResult:
@@ -1463,6 +1467,13 @@ class FeedDispatcher:
             text = text.replace(title, "", 1).strip()
         return text
 
+    @staticmethod
+    def _clip_digest_text(text: str, limit: int) -> str:
+        value = str(text or "").strip()
+        if limit <= 0 or len(value) <= limit:
+            return value
+        return f"{value[: limit - 1].rstrip(' ，,、；;·-—')}…"
+
     def _build_digest_newspaper_html(self, digest: dict[str, Any]) -> str:
         if not digest.get("sections") and isinstance(digest.get("content"), str):
             raw_content_text = digest["content"].strip()
@@ -1638,6 +1649,7 @@ class FeedDispatcher:
                 ".bullet-list li{font-size:12.7px;line-height:1.65;color:#334155;padding-left:13px;position:relative;margin-bottom:7px;}"
                 ".bullet-list li::before{content:'';position:absolute;left:0;top:7px;width:5px;height:5px;border-radius:50%;background:#0284c7;}"
                 ".bullet-list li strong{color:#0f172a;font-weight:800;}"
+                ".bullet-list li .bullet-body{display:block;margin-top:2px;}"
                 ".footer{clear:both;border-top:1px solid #dce6f2;margin-top:16px;padding-top:10px;display:flex;justify-content:space-between;font-size:10.5px;color:#64748b;}"
                 ".footer-dot{font-family:Consolas,monospace;font-weight:800;color:#0369a1;}"
                 ".empty{font-size:13px;line-height:1.7;color:#64748b;}"
@@ -1746,6 +1758,7 @@ class FeedDispatcher:
                 ".bullet-list li{font-size:12.7px;line-height:1.65;color:#cbd5e1;padding-left:12px;position:relative;margin-bottom:7px;}"
                 ".bullet-list li::before{content:'•';position:absolute;left:0;color:#fb7185;font-weight:900;}"
                 ".bullet-list li strong{color:#f8fafc;font-weight:800;}"
+                ".bullet-list li .bullet-body{display:block;margin-top:2px;}"
                 ".footer{clear:both;border-top:1px solid rgba(251,113,133,.25);margin-top:16px;padding-top:10px;display:flex;justify-content:space-between;font-size:10.5px;color:#94a3b8;}"
                 ".footer-dot{font-family:Consolas,monospace;font-weight:700;color:#fda4af;letter-spacing:.06em;}"
                 ".empty{font-size:13px;line-height:1.7;color:#94a3b8;}"
@@ -1786,12 +1799,20 @@ class FeedDispatcher:
                 for sec in items:
                     raw_t = str(sec.get("title", "") or "").strip()
                     raw_b = self._clean_digest_summary(raw_t, sec.get("summary", "") or sec.get("content", ""))
-                    if raw_t and raw_b:
-                        lis.append(f"<li><strong>{escape(raw_t)}</strong> — {escape(raw_b)}</li>")
-                    elif raw_t:
-                        lis.append(f"<li><strong>{escape(raw_t)}</strong></li>")
-                    elif raw_b:
-                        lis.append(f"<li>{escape(raw_b)}</li>")
+                    title_text = self._clip_digest_text(raw_t, _DIGEST_BULLET_TITLE_MAX)
+                    body_text = self._clip_digest_text(raw_b, _DIGEST_BULLET_SUMMARY_MAX)
+                    if title_text and body_text:
+                        if len(title_text) > _DIGEST_BULLET_INLINE_TITLE_MAX:
+                            lis.append(
+                                f"<li><strong>{escape(title_text)}</strong>"
+                                f"<span class='bullet-body'>{escape(body_text)}</span></li>"
+                            )
+                        else:
+                            lis.append(f"<li><strong>{escape(title_text)}</strong> — {escape(body_text)}</li>")
+                    elif title_text:
+                        lis.append(f"<li><strong>{escape(title_text)}</strong></li>")
+                    elif body_text:
+                        lis.append(f"<li>{escape(body_text)}</li>")
                 sec_html_parts.append(
                     f"<div class='sec-block'><div class='sec-head'>{escape(cat)}</div>"
                     f"<ul class='bullet-list'>{''.join(lis)}</ul></div>"

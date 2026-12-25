@@ -395,7 +395,7 @@ AstrBot v4.24.1 已支持 Plugin Pages。在该版本中，入口可能显示页
       "semantic_merge_max_candidates": 20,
       "semantic_merge_min_confidence": 0.82,
       "render_mode": "text",
-      "prompt_template": "请根据以下 RSS 条目生成一份简体中文日报，严格只返回 JSON。\\n输出格式：{{\"title\":\"标题\",\"subtitle\":\"副标题\",\"quote\":\"一句话点评\",\"perks\":[\"福利/额度\"],\"sections\":[{{\"category\":\"分类\",\"source\":\"来源\",\"title\":\"短标题\",\"summary\":\"摘要\"}}]}}\\n要求：\\n1) 只输出一个 JSON 对象，禁止编号列表、Markdown 代码块或解释文字；\\n2) 全部内容翻译为简体中文；\\n3) 最多输出 {max_items} 条。\\n\\n统计窗口：{window_start} 至 {window_end}\\n条目：\\n{items}",
+      "prompt_template": "请根据以下 RSS 条目生成一份简体中文日报，严格只返回 JSON。\\n输出格式：{{\"title\":\"标题\",\"subtitle\":\"副标题\",\"quote\":\"一句话点评\",\"perks\":[\"福利/额度\"],\"sections\":[{{\"category\":\"分类\",\"source\":\"来源\",\"title\":\"短标题\",\"summary\":\"摘要\"}}]}}\\n要求：\\n1) 只输出一个 JSON 对象，禁止编号列表、Markdown 代码块或解释文字；\\n2) 全部内容翻译为简体中文；\\n3) 一条 bullet 只讲一个事件，不同事件禁止合并成一条（同公司、同主题也不行），仅同一事件的多源报道可合并；\\n4) title 不超过 20 字、只讲一件事，summary 不超过 60 字、只补充细节不复述 title；\\n5) 条目超过 {max_items} 条时按信息量取舍丢弃，禁止合并凑数。\\n\\n统计窗口：{window_start} 至 {window_end}\\n条目：\\n{items}",
       "enabled": true
     }
   ],
@@ -486,3 +486,4 @@ AstrBot v4.24.1 已支持 Plugin Pages。在该版本中，入口可能显示页
 - `render_mode=image` 适合群内阅读体验优先的场景
 - 多个 RSS 源经常报道同一事件时，可以开启 `semantic_merge_enabled`，并在 `semantic_merge_provider_id` 中选择用于合并判断的模型
 - `prompt_template` 保持默认值即可开箱使用，若希望偏重某类信息，可在 GUI 中按需调整
+- 默认 `prompt_template` 要求“一条 bullet 只讲一个事件”，`title` 不超过 20 字、`summary` 不超过 60 字；渲染时超长 `title`（>26 字）改为标题独占一行、正文另起一行，`summary` 超过 110 字截断加 `…`，避免一条 bullet 撑满整屏

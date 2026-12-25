@@ -484,6 +484,19 @@ class DispatcherTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("AI 接口更新", html)
         self.assertIn("TechDaily", html)
 
+    def test_digest_bullets_clip_long_text_and_break_long_titles(self):
+        config = self._build_config()
+        dispatcher = FeedDispatcher(context=_FakeContext(), config=config, storage=_FakeStorage())
+        medium_title = "MCP 支持内联媒体，机器人插件与 JetBrains 自动化齐更新"
+        long_summary = "腾讯云 TokenHub 将 Hy4 flash 无缝升级为 Hy4.1 flash，继续使用原 model 参数即可调用。" * 4
+        html = dispatcher._build_digest_newspaper_html({
+            "title": "12小时AI生态简报",
+            "sections": [{"category": "产品与开发工具", "title": medium_title, "summary": long_summary}],
+        })
+        self.assertIn(f"<strong>{medium_title}</strong><span class='bullet-body'>", html)
+        self.assertNotIn(long_summary, html)
+        self.assertIn("…", html)
+
     async def test_html_render_uses_custom_t2i_url_when_configured(self):
         config = self._build_config()
         config.t2i_url = "http://127.0.0.1:8080"
