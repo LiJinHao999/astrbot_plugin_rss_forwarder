@@ -188,8 +188,12 @@ class RSSConfig:
         return min(enabled_intervals, default=300)
 
     @classmethod
-    def from_context(cls, context_or_config) -> "RSSConfig":
-        """从 AstrBot 上下文或插件配置对象加载配置并进行完整性校验。"""
+    def from_context(cls, context_or_config, *, validate: bool = True) -> "RSSConfig":
+        """从 AstrBot 上下文或插件配置对象加载配置并进行完整性校验。
+
+        validate=False 时跳过校验，供插件启动降级使用：配置有问题时插件照常加载，
+        由 validate() 的警告与运行时跳过逻辑承担，而不是让整个插件加载失败。
+        """
         if isinstance(context_or_config, dict):
             runtime_conf = context_or_config
         else:
@@ -419,7 +423,8 @@ class RSSConfig:
                 or "查看全文",
             ),
         )
-        config.validate()
+        if validate:
+            config.validate()
         return config
 
     @staticmethod
@@ -634,9 +639,9 @@ class RSSConfig:
             if not job.id:
                 raise ConfigValidationError("jobs.id 不能为空")
             if not job.feed_ids:
-                raise ConfigValidationError(f"jobs[{job.id}].feed_ids 不能为空")
+                logger.warning("jobs[%s].feed_ids 为空，该任务不会抓取任何内容", job.id)
             if not job.target_ids:
-                raise ConfigValidationError(f"jobs[{job.id}].target_ids 不能为空")
+                logger.warning("jobs[%s].target_ids 为空，该任务不会发送任何消息", job.id)
             if job.cron:
                 try:
                     parse_cron(job.cron)
@@ -703,9 +708,13 @@ class RSSConfig:
             if not digest.title:
                 raise ConfigValidationError(f"daily_digests[{digest.id}].title 不能为空")
             if not digest.feed_ids:
-                raise ConfigValidationError(f"daily_digests[{digest.id}].feed_ids 不能为空")
+                logger.warning(
+                    "daily_digests[%s].feed_ids 为空，该日报不会汇总任何内容", digest.id
+                )
             if not digest.target_ids:
-                raise ConfigValidationError(f"daily_digests[{digest.id}].target_ids 不能为空")
+                logger.warning(
+                    "daily_digests[%s].target_ids 为空，该日报不会发送任何消息", digest.id
+                )
             self._validate_send_time(digest.send_time, f"daily_digests[{digest.id}].send_time")
             if digest.window_hours <= 0:
                 raise ConfigValidationError(f"daily_digests[{digest.id}].window_hours 必须 > 0")

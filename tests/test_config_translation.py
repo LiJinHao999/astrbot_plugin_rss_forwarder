@@ -75,7 +75,7 @@ class ConfigTranslationTests(unittest.TestCase):
         fields = schema["translation"]["items"]
         self.assertEqual(set(fields), {
             "llm_enabled", "llm_provider_id", "llm_timeout_seconds", "llm_profile",
-            "max_input_chars", "llm_proxy_mode", "llm_proxy_url",
+            "llm_retry_attempts", "max_input_chars", "llm_proxy_mode", "llm_proxy_url",
             "google_translate_enabled", "google_translate_api_key", "google_translate_target_lang",
             "google_translate_timeout_seconds", "google_translate_proxy_mode", "google_translate_proxy_url",
         })
@@ -602,6 +602,51 @@ class ConfigTranslationTests(unittest.TestCase):
 
         with self.assertRaises(ConfigValidationError):
             RSSConfig.from_context(conf)
+
+
+class ConfigDegradationTests(unittest.TestCase):
+    """空 target_ids/feed_ids 只降级不阻断：插件照常加载，运行时不发送。"""
+
+    def test_empty_target_ids_do_not_block_config(self):
+        conf = _minimal_runtime_conf()
+        conf["jobs"][0]["target_ids"] = []
+        conf["daily_digests"] = [
+            {
+                "id": "digest-1",
+                "title": "日报",
+                "feed_ids": ["feed-1"],
+                "target_ids": [],
+                "send_time": "08:30",
+                "enabled": True,
+            }
+        ]
+
+        cfg = RSSConfig.from_context(conf)
+
+        self.assertEqual(cfg.jobs[0].target_ids, [])
+        self.assertEqual(cfg.daily_digests[0].target_ids, [])
+
+    def test_unknown_target_reference_still_reports_but_load_degrades(self):
+        conf = _minimal_runtime_conf()
+        conf["jobs"][0]["target_ids"] = ["target-1", "missing"]
+
+        with self.assertRaises(ConfigValidationError):
+            RSSConfig.from_context(conf)
+
+        cfg = RSSConfig.from_context(conf, validate=False)
+
+        self.assertEqual(cfg.jobs[0].target_ids, ["target-1", "missing"])
+
+    def test_validate_false_skips_checks_for_degraded_startup(self):
+        conf = _minimal_runtime_conf()
+        conf["t2i_url"] = "ftp://127.0.0.1:8080"
+
+        with self.assertRaises(ConfigValidationError):
+            RSSConfig.from_context(conf)
+
+        cfg = RSSConfig.from_context(conf, validate=False)
+
+        self.assertEqual(cfg.t2i_url, "ftp://127.0.0.1:8080")
 
 
 if __name__ == "__main__":

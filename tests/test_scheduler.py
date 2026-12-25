@@ -1037,6 +1037,64 @@ class SchedulerDailyDigestTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(scheduler._dispatcher.digests[0]["item_count"], 1)
         self.assertEqual(scheduler._pipeline.last_digest["llm_timeout_seconds"], 90)
 
+    async def test_run_daily_digest_once_skips_when_no_targets_resolve(self):
+        class FakeStorage:
+            def __init__(self):
+                self.status_updates = []
+
+            async def list_digest_items(self, feed_ids, **kwargs):
+                return [{"feed_id": "feed-1", "title": "Title", "link": "https://example.com/1"}]
+
+            async def update_daily_digest_status(self, digest_id, **fields):
+                self.status_updates.append((digest_id, fields))
+                return fields
+
+            async def get_daily_digest_status(self, digest_id):
+                return {}
+
+        class FakeDispatcher:
+            def __init__(self):
+                self.digests = []
+
+            async def dispatch_daily_digest(self, digest):
+                self.digests.append(digest)
+                return DispatchResult(success_count=1)
+
+        class FakePipeline:
+            async def build_daily_digest_content(self, digest, items, unified_msg_origin=""):
+                raise AssertionError("digest content must not be built without targets")
+
+        digest = DailyDigestConfig(
+            id="digest-1",
+            title="芯片日报",
+            feed_ids=["feed-1"],
+            target_ids=[],
+            llm_timeout_seconds=90,
+            enabled=True,
+        )
+        storage = FakeStorage()
+        scheduler = RSSScheduler(
+            config=types.SimpleNamespace(
+                jobs=[],
+                daily_digests=[digest],
+                poll_interval_seconds=300,
+                startup_delay_seconds=0,
+                timezone="Asia/Shanghai",
+                targets=[],
+            ),
+            fetcher=types.SimpleNamespace(),
+            parser=types.SimpleNamespace(),
+            dispatcher=FakeDispatcher(),
+            storage=storage,
+            pipeline=FakePipeline(),
+        )
+
+        await scheduler.run_daily_digest_once("digest-1")
+
+        self.assertEqual(scheduler._dispatcher.digests, [])
+        self.assertEqual(storage.status_updates[-1][1]["last_skipped_reason"], "no_targets")
+        self.assertEqual(storage.status_updates[-1][1]["last_error"], "")
+
     async def test_run_daily_digest_once_merges_semantic_items_before_pipeline(self):
         class FakeStorage:
             def __init__(self):

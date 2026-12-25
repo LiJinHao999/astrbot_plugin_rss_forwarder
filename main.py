@@ -8,7 +8,7 @@ from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.star import Context, Star, register
 
 from .commands import RSSCommands
-from .config import RSSConfig
+from .config import ConfigValidationError, RSSConfig
 from .dispatcher import FeedDispatcher
 from .fetcher import FeedFetcher
 from .parser import FeedParser
@@ -34,7 +34,11 @@ class RSSPlugin(Star, RSSCommands):
         runtime_source = config if config is not None else context
         self._raw_config = runtime_source
         self._management_ready = False
-        config = RSSConfig.from_context(runtime_source)
+        try:
+            config = RSSConfig.from_context(runtime_source)
+        except ConfigValidationError as exc:
+            logger.error("配置校验失败，插件以降级模式启动（请修正配置）：%s", exc)
+            config = RSSConfig.from_context(runtime_source, validate=False)
         self._committed_raw = deepcopy(dict(runtime_source)) if isinstance(runtime_source, dict) else {}
         if hasattr(context, "get_config"):
             try:

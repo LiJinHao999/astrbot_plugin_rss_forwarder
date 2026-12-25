@@ -593,7 +593,15 @@ class RSSScheduler:
                     return
 
                 target_origins = self._resolve_digest_target_origins(digest.target_ids)
-                first_origin = target_origins[0] if target_origins else ""
+                if not target_origins:
+                    status_fields["last_error"] = ""
+                    status_fields["last_skipped_reason"] = "no_targets"
+                    await self._update_daily_digest_status(digest.id, **status_fields)
+                    logger.warning(
+                        "daily-digest=%s skipped: no enabled target_ids configured", digest.id
+                    )
+                    return
+                first_origin = target_origins[0]
                 merge_result = await self._merge_daily_digest_items(
                     digest,
                     items,

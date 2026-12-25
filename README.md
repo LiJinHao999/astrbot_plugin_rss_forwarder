@@ -146,7 +146,7 @@ Twitter 源首次启用时会记录当前最新游标，后续轮询才发送新
 
 ![轮询任务配置面板示意](./docs/assets/rss-forwarder-panel-job.svg)
 
-最少需要填写 `id`、`feed_ids[]`、`target_ids[]`，并在 `interval_seconds` 或 `cron` 中选择一种触发方式。如果多个源经常报道同一事件，可以开启 `semantic_dedup_enabled`，并在 `semantic_dedup_provider_id` 中从 AstrBot 模型列表选择一个模型。
+最少需要填写 `id`、`feed_ids[]`、`target_ids[]`，并在 `interval_seconds` 或 `cron` 中选择一种触发方式。`target_ids[]` 留空不会阻止插件加载，只是该任务/日报不发送任何消息（日报会记录跳过原因 `no_targets`）。如果多个源经常报道同一事件，可以开启 `semantic_dedup_enabled`，并在 `semantic_dedup_provider_id` 中从 AstrBot 模型列表选择一个模型。
 
 语义重复判定只在同一个轮询任务内生效。多个源报道同一事件时，模型会比较新条目和该任务近期候选内容，置信度达到阈值后保留首条代表新闻。`semantic_dedup_ttl_seconds` 控制候选保留时间，过期候选会自动移出判定输入。
 
@@ -219,7 +219,7 @@ AstrBot v4.24.1 已支持 Plugin Pages。在该版本中，入口可能显示页
 - `jobs[]`
   - `id`（唯一）
   - `feed_ids[]`
-  - `target_ids[]`
+  - `target_ids[]`（留空则该任务不发送任何消息，插件照常加载）
   - `interval_seconds`（固定间隔轮询）
   - `cron`（5 段表达式：分 时 日 月 周）
   - `batch_size`
@@ -242,7 +242,7 @@ AstrBot v4.24.1 已支持 Plugin Pages。在该版本中，入口可能显示页
   - `id`（唯一）
   - `title`
   - `feed_ids[]`
-  - `target_ids[]`
+  - `target_ids[]`（留空则该日报不发送任何消息，跳过原因记为 `no_targets`）
   - `send_time`（`HH:MM`）
   - `window_hours`
   - `max_items`
