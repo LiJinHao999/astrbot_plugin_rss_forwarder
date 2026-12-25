@@ -20,6 +20,7 @@ from astrbot.api import logger
 from .proxy_observation import urllib_proxy_handlers
 
 from .config import RSSConfig
+from .pipeline import digest_sections_from_text
 from .aggregate_card_image import AggregateCardImageRenderer
 from .daily_digest_image import DailyDigestImageRenderer
 
@@ -864,7 +865,20 @@ class FeedDispatcher:
         if window_start and window_end:
             lines.append(f"统计区间：{window_start} - {window_end}")
         lines.append(f"条目数：{item_count}")
-        if content:
+        sections = [s for s in list(digest.get("sections", []) or []) if isinstance(s, dict)]
+        if sections:
+            grouped: dict[str, list[str]] = {}
+            for section in sections:
+                category = str(section.get("category", "") or "").strip() or "今日要点"
+                heading = str(section.get("title", "") or "").strip()
+                summary = str(section.get("summary", "") or "").strip()
+                entry = f"{heading} — {summary}" if heading and summary else (heading or summary)
+                if entry:
+                    grouped.setdefault(category, []).append(entry)
+            for category, entries in grouped.items():
+                lines.extend(["", f"◆ {category}"])
+                lines.extend(f"• {entry}" for entry in entries)
+        elif content:
             lines.extend(["", content])
         if links:
             lines.append("")
@@ -1492,13 +1506,19 @@ class FeedDispatcher:
                     hour = 8
             is_morning = hour < 14
 
+        item_count = int(digest.get("item_count", 0) or 0)
         brand = escape(str(digest.get("brand", "") or "☄️ 哈雷卫星简报").strip())
         title = escape(raw_title or ("12小时AI生态早报" if is_morning else "12小时AI生态晚报"))
-        subtitle = escape(str(digest.get("subtitle", "") or "").strip())
+        subtitle = str(digest.get("subtitle", "") or "").strip()
+        if not subtitle and item_count:
+            subtitle = f"共 {item_count} 条动态"
+        subtitle = escape(subtitle)
         quote = escape(str(digest.get("quote", "") or "").strip())
         perks = [str(x).strip() for x in list(digest.get("perks", []) or digest.get("tldr", []) or []) if str(x).strip()]
 
         sections = [s for s in list(digest.get("sections", []) or []) if isinstance(s, dict)]
+        if not sections:
+            sections = digest_sections_from_text(str(digest.get("content", "") or ""))
         links = [l for l in list(digest.get("links", []) or []) if isinstance(l, dict)]
         sources = []
         for s in sections:
@@ -1620,6 +1640,7 @@ class FeedDispatcher:
                 ".bullet-list li strong{color:#0f172a;font-weight:800;}"
                 ".footer{clear:both;border-top:1px solid #dce6f2;margin-top:16px;padding-top:10px;display:flex;justify-content:space-between;font-size:10.5px;color:#64748b;}"
                 ".footer-dot{font-family:Consolas,monospace;font-weight:800;color:#0369a1;}"
+                ".empty{font-size:13px;line-height:1.7;color:#64748b;}"
             )
             pill_text = "☀ MORNING ORBIT · 08:30"
             date_badge = f"{escape(date_label)} · 早报" if date_label else "早报"
@@ -1727,16 +1748,32 @@ class FeedDispatcher:
                 ".bullet-list li strong{color:#f8fafc;font-weight:800;}"
                 ".footer{clear:both;border-top:1px solid rgba(251,113,133,.25);margin-top:16px;padding-top:10px;display:flex;justify-content:space-between;font-size:10.5px;color:#94a3b8;}"
                 ".footer-dot{font-family:Consolas,monospace;font-weight:700;color:#fda4af;letter-spacing:.06em;}"
+                ".empty{font-size:13px;line-height:1.7;color:#94a3b8;}"
             )
             pill_text = "☾ EVENING ORBIT · 20:30"
             date_badge = f"{escape(date_label)} · 晚报" if date_label else "晚报"
+
+        rail_title = "🎁 福利雷达 · 额度/重置"
+        if not perks and not quote:
+            # 兜底文本没有 perks/quote：取前几条标题做“速览”栏，保住右栏版面。
+            highlights: list[str] = []
+            for sec in sections:
+                raw_t = str(sec.get("title", "") or "").strip()
+                if not raw_t or raw_t in highlights:
+                    continue
+                highlights.append(raw_t if len(raw_t) <= 34 else f"{raw_t[:33].rstrip()}…")
+                if len(highlights) == 4:
+                    break
+            if len(highlights) >= 3:
+                perks = highlights
+                rail_title = "⚡ 速览 · 今日要闻"
 
         rail_html = ""
         if perks or quote:
             parts = []
             if perks:
                 li_html = "".join(f"<li>{escape(x)}</li>" for x in perks[:8])
-                parts.append(f"<div class='tldr-box'><div class='tldr-title'>🎁 福利雷达 · 额度/重置</div><ul class='tldr-list'>{li_html}</ul></div>")
+                parts.append(f"<div class='tldr-box'><div class='tldr-title'>{rail_title}</div><ul class='tldr-list'>{li_html}</ul></div>")
             if quote:
                 parts.append(f"<div class='quote-box'>“{quote}”</div>")
             rail_html = f"<div class='rail'>{''.join(parts)}</div>"
@@ -1760,8 +1797,7 @@ class FeedDispatcher:
                     f"<ul class='bullet-list'>{''.join(lis)}</ul></div>"
                 )
         else:
-            raw_content = escape(str(digest.get("content", "") or "").strip())
-            sec_html_parts.append(f"<div class='sec-block'><p style='font-size:13px;line-height:1.7;white-space:pre-wrap;'>{raw_content}</p></div>")
+            sec_html_parts.append("<div class='sec-block'><p class='empty'>暂无日报内容</p></div>")
 
         src_text = " · ".join(sources[:4]) if sources else "RSS"
         return (

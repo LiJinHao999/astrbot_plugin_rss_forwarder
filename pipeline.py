@@ -13,6 +13,40 @@ from .proxy_observation import urllib_proxy_handlers
 
 from .config import DEFAULT_AGGREGATE_PROMPT, DEFAULT_DAILY_DIGEST_PROMPT, RSSConfig
 
+_DIGEST_NUMBER_RE = re.compile(r"^\s*(?:\d{1,3}|[一二三四五六七八九十]{1,3})\s*[.、):：]\s*")
+_DIGEST_SOURCE_RE = re.compile(r"^\[([^\[\]\n]{1,40})\]\s*")
+_SECTION_TITLE_KEYS = ("title", "heading", "name")
+_SECTION_SUMMARY_KEYS = ("summary", "content", "desc", "text")
+_LLM_RETRY_DELAYS = (1.5, 3.0, 4.0)  # 秒
+
+
+def digest_sections_from_text(text: str, *, default_category: str = "今日要点") -> list[dict[str, str]]:
+    """把纯文本日报（1. [来源] 标题）转成渲染器可用的 sections。
+
+    模型不遵守 JSON 契约时只会返回编号列表；这里按来源归类，卡片仍能拿到分类
+    标题与缩进列表，而不是把整段文本原样铺进版心。
+    """
+    lines = [line.strip() for line in str(text or "").splitlines() if line.strip()]
+    if not lines:
+        return []
+    if not any(_DIGEST_NUMBER_RE.match(line) for line in lines):
+        return [{"category": default_category, "source": "", "title": "", "summary": "\n".join(lines)}]
+    sections: list[dict[str, str]] = []
+    for line in lines:
+        body = _DIGEST_NUMBER_RE.sub("", line, count=1).strip()
+        source = ""
+        match = _DIGEST_SOURCE_RE.match(body)
+        if match:
+            source = match.group(1).strip()
+            body = body[match.end() :].strip()
+        if not body:
+            continue
+        sections.append({"category": source or default_category, "source": source, "title": body, "summary": ""})
+    if len({section["category"] for section in sections}) == 1:
+        for section in sections:
+            section["category"] = default_category
+    return sections
+
 
 class FeedPipeline:
     """处理层：负责在分发前对条目进行可选增强。"""
@@ -156,9 +190,28 @@ class FeedPipeline:
             return None
         if not isinstance(parsed, dict):
             return None
+        if isinstance(parsed.get("items"), list) and not isinstance(parsed.get("sections"), list):
+            parsed["sections"] = parsed["items"]
         if not any(k in parsed for k in ("sections", "perks", "quote", "brand", "subtitle")):
             return None
         return parsed
+
+    @staticmethod
+    def _normalize_digest_sections(raw_sections: Any) -> list[dict[str, str]]:
+        sections: list[dict[str, str]] = []
+        if not isinstance(raw_sections, list):
+            return sections
+        for raw in raw_sections:
+            if not isinstance(raw, dict):
+                continue
+            title = next((str(raw.get(k) or "").strip() for k in _SECTION_TITLE_KEYS if str(raw.get(k) or "").strip()), "")
+            summary = next((str(raw.get(k) or "").strip() for k in _SECTION_SUMMARY_KEYS if str(raw.get(k) or "").strip()), "")
+            if not (title or summary):
+                continue
+            source = str(raw.get("source", "") or "").strip()
+            category = str(raw.get("category", "") or "").strip() or source or "今日要点"
+            sections.append({"category": category, "source": source, "title": title, "summary": summary})
+        return sections
 
     async def build_daily_digest_content(
         self,
@@ -200,14 +253,17 @@ class FeedPipeline:
                             result[key] = val
                     if isinstance(parsed.get("perks"), list):
                         result["perks"] = [str(x).strip() for x in parsed["perks"] if str(x).strip()]
-                    if isinstance(parsed.get("sections"), list):
-                        result["sections"] = [s for s in parsed["sections"] if isinstance(s, dict)]
+                    result["sections"] = self._normalize_digest_sections(parsed.get("sections"))
+                if not result.get("sections"):
+                    result["sections"] = digest_sections_from_text(content)
                 return result
 
         if self._config.google_translate_enabled:
             await self._translate_digest_titles(prepared_items)
+        fallback_content = self._build_daily_digest_fallback_text(prepared_items)
         return {
-            "content": self._build_daily_digest_fallback_text(prepared_items),
+            "content": fallback_content,
+            "sections": digest_sections_from_text(fallback_content),
             "engine": "fallback",
             "llm_reason": llm_reason,
         }
@@ -263,30 +319,33 @@ class FeedPipeline:
         if not provider_id:
             return None, "provider_missing"
 
-        text, reason = await self._generate_text(
-            provider_id, self._build_aggregate_prompt(job, items), self._aggregate_llm_timeout_seconds(job),
-        )
-        if not text:
-            return None, reason
-        parsed = self._parse_aggregate_result(text, items)
-        if not parsed:
-            return None, "invalid_payload"
-        if not self._expects_chinese(job.get("aggregate_prompt_template")):
-            return parsed, "ok"
+        async def attempt() -> tuple[dict[str, Any] | None, str]:
+            text, reason = await self._generate_text(
+                provider_id, self._build_aggregate_prompt(job, items), self._aggregate_llm_timeout_seconds(job),
+            )
+            if not text:
+                return None, reason
+            parsed = self._parse_aggregate_result(text, items)
+            if not parsed:
+                return None, "invalid_payload"
+            if not self._expects_chinese(job.get("aggregate_prompt_template")):
+                return parsed, "ok"
 
-        sections = parsed["sections"]
-        untranslated = [section for section in sections if self._untranslated_fields(section)]
-        if len(untranslated) == len(sections):
-            return None, "untranslated"
-        if untranslated:
-            # Preserve usable sections, including model-merged indices and their chosen images.
-            recovered = await self._translate_aggregate_fallback_items(untranslated, untranslated)
-            for section, replacement in zip(untranslated, recovered):
-                section.update(replacement)
-            parsed["content"] = self._build_aggregate_content_text(sections)
-        if self._looks_foreign(parsed["title"]):
-            parsed["title"] = self._build_aggregate_title_from_sections(sections)
-        return parsed, "partial_translation" if untranslated else "ok"
+            sections = parsed["sections"]
+            untranslated = [section for section in sections if self._untranslated_fields(section)]
+            if len(untranslated) == len(sections):
+                return None, "untranslated"
+            if untranslated:
+                # Preserve usable sections, including model-merged indices and their chosen images.
+                recovered = await self._translate_aggregate_fallback_items(untranslated, untranslated)
+                for section, replacement in zip(untranslated, recovered):
+                    section.update(replacement)
+                parsed["content"] = self._build_aggregate_content_text(sections)
+            if self._looks_foreign(parsed["title"]):
+                parsed["title"] = self._build_aggregate_title_from_sections(sections)
+            return parsed, "partial_translation" if untranslated else "ok"
+
+        return await self._llm_attempt_with_retry(attempt, label="aggregate")
 
     async def _translate_fields(
         self,
@@ -318,21 +377,48 @@ class FeedPipeline:
         if not provider_id:
             return "", "provider_missing"
 
-        text, reason = await self._generate_text(
-            provider_id, self._build_daily_digest_prompt(digest, items),
-            self._daily_digest_llm_timeout_seconds(digest),
-        )
-        if not text:
-            return "", reason
-        generated_text = self._sanitize_daily_digest_text(text)
-        if not generated_text:
-            return "", "invalid_payload"
-        if self._expects_chinese(digest.get("prompt_template")):
-            # A Chinese feed name in a numbered source label is not a translation.
-            body = re.sub(r"(?m)^\s*(?:\d+[.、)]\s*)?\[[^\]\n]*\]\s*", "", generated_text)
-            if not self._HAN_RE.search(body) or self._looks_foreign(body):
-                return "", "untranslated"
-        return generated_text, "ok"
+        async def attempt() -> tuple[str | None, str]:
+            text, reason = await self._generate_text(
+                provider_id, self._build_daily_digest_prompt(digest, items),
+                self._daily_digest_llm_timeout_seconds(digest),
+            )
+            if not text:
+                return None, reason
+            generated_text = self._sanitize_daily_digest_text(text)
+            if not generated_text:
+                return None, "invalid_payload"
+            if self._expects_chinese(digest.get("prompt_template")):
+                # A Chinese feed name in a numbered source label is not a translation.
+                body = re.sub(r"(?m)^\s*(?:\d+[.、)]\s*)?\[[^\]\n]*\]\s*", "", generated_text)
+                if not self._HAN_RE.search(body) or self._looks_foreign(body):
+                    return None, "untranslated"
+            return generated_text, "ok"
+
+        content, reason = await self._llm_attempt_with_retry(attempt, label="daily digest")
+        return content or "", reason
+
+    # 可恢复的失败：重试一次往往就能拿到合规 JSON。untranslated 不重试——模型语言
+    # 偏好是稳定的，重试只会多烧三次额度。
+    _RETRYABLE_LLM_REASONS = frozenset({"timeout", "invalid_payload"})
+
+    @classmethod
+    def _llm_retryable(cls, reason: str) -> bool:
+        return reason in cls._RETRYABLE_LLM_REASONS or reason.startswith("exception:")
+
+    async def _llm_attempt_with_retry(self, attempt, *, label: str) -> tuple[Any, str]:
+        """按 llm_retry_attempts 重试；attempt 返回 (value|None, reason)。"""
+        attempts = max(1, int(getattr(self._config, "llm_retry_attempts", 0) or 0) + 1)
+        reason = "invalid_payload"
+        for index in range(attempts):
+            value, reason = await attempt()
+            if value is not None:
+                return value, reason
+            if index + 1 >= attempts or not self._llm_retryable(reason):
+                break
+            delay = _LLM_RETRY_DELAYS[min(index, len(_LLM_RETRY_DELAYS) - 1)]
+            logger.info("%s llm retry %s/%s after %s", label, index + 1, attempts - 1, reason)
+            await asyncio.sleep(delay)
+        return None, reason
 
     async def _generate_text(self, provider_id: str, prompt: str, timeout: float) -> tuple[str, str]:
         llm_kwargs: dict[str, Any] = {

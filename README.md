@@ -258,6 +258,7 @@ AstrBot v4.24.1 已支持 Plugin Pages。在该版本中，入口可能显示页
   - `llm_enabled`：是否启用 LLM 摘要/翻译
   - `llm_provider_id`：LLM Provider（WebUI 可下拉选择）
   - `llm_timeout_seconds`：LLM 超时
+  - `llm_retry_attempts`：LLM 失败重试次数（超时、异常、返回非 JSON 时额外重试，`0-5`，默认 `2`；日报与聚合生效）
   - `llm_profile`：LLM profile（高级）
   - `max_input_chars`：传给翻译器的最大输入字符数
   - `llm_proxy_mode` / `llm_proxy_url`：LLM 独立代理（尽力，是否生效取决于 Provider）
@@ -394,7 +395,7 @@ AstrBot v4.24.1 已支持 Plugin Pages。在该版本中，入口可能显示页
       "semantic_merge_max_candidates": 20,
       "semantic_merge_min_confidence": 0.82,
       "render_mode": "text",
-      "prompt_template": "请根据以下 RSS 条目生成一份简体中文日报，严格输出纯文本编号列表。\\n要求：\\n1) 只输出编号列表，不要导语、总结、分类标题或 Markdown 代码块；\\n2) 最多输出 {max_items} 条；\\n3) 每条一句话，优先保留来源信息；\\n4) 如果多条内容高度相近，可合并为一条更准确的概述。\\n\\n统计窗口：{window_start} 至 {window_end}\\n条目：\\n{items}",
+      "prompt_template": "请根据以下 RSS 条目生成一份简体中文日报，严格只返回 JSON。\\n输出格式：{{\"title\":\"标题\",\"subtitle\":\"副标题\",\"quote\":\"一句话点评\",\"perks\":[\"福利/额度\"],\"sections\":[{{\"category\":\"分类\",\"source\":\"来源\",\"title\":\"短标题\",\"summary\":\"摘要\"}}]}}\\n要求：\\n1) 只输出一个 JSON 对象，禁止编号列表、Markdown 代码块或解释文字；\\n2) 全部内容翻译为简体中文；\\n3) 最多输出 {max_items} 条。\\n\\n统计窗口：{window_start} 至 {window_end}\\n条目：\\n{items}",
       "enabled": true
     }
   ],
@@ -402,6 +403,7 @@ AstrBot v4.24.1 已支持 Plugin Pages。在该版本中，入口可能显示页
     "llm_enabled": true,
     "llm_provider_id": "",
     "llm_timeout_seconds": 15,
+    "llm_retry_attempts": 2,
     "llm_profile": "rss_enrich",
     "max_input_chars": 2000,
     "google_translate_enabled": true,

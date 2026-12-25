@@ -547,6 +547,12 @@
         "description": "LLM 超时（秒）",
         "hint": "超时后将继续尝试后续翻译服务。"
       },
+      "llm_retry_attempts": {
+        "type": "int",
+        "default": 2,
+        "description": "LLM 失败重试次数",
+        "hint": "超时、异常、返回非 JSON 或未翻译时额外重试的次数（0-5）；日报与聚合生效，每次重试间隔 1.5-4 秒。"
+      },
       "llm_profile": {
         "type": "string",
         "default": "rss_enrich",

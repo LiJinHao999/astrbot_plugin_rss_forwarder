@@ -23,6 +23,7 @@ DEFAULT_DAILY_DIGEST_PROMPT = (
     "\"sections\":[{{\"category\":\"模型发布与开源\",\"source\":\"来源\","
     "\"title\":\"中文短标题\",\"summary\":\"中文核心摘要\"}}]}}\n"
     "要求：\n"
+    "0) 只输出一个 JSON 对象：禁止输出编号列表、Markdown、代码块或任何解释文字；sections 至少 1 条；\n"
     "1) 全部内容翻译为简体中文（专有名词、模型名、价格可保留），严禁输出“已合并重复报道”等元备注；\n"
     "2) 多源报道同一事件时自动去重合并；\n"
     "3) 优先把免费额度、用量重置、限时免费、Credit 领取等信息提炼到 perks（福利雷达），无则留空数组；\n"
@@ -148,6 +149,7 @@ class RSSConfig:
     llm_provider_id: str = ""
     llm_profile: str = "rss_enrich"
     llm_timeout_seconds: int = 15
+    llm_retry_attempts: int = 2
     max_input_chars: int = 2000
     llm_proxy_mode: str = "system"  # off|system|custom
     llm_proxy_url: str = ""
@@ -336,6 +338,7 @@ class RSSConfig:
             return default
 
         llm_timeout_seconds = int(conf_value("llm_timeout_seconds", 15, legacy_keys=["timeout"]))
+        llm_retry_attempts = int(conf_value("llm_retry_attempts", 2))
 
         config = cls(
             feeds=feeds,
@@ -347,6 +350,7 @@ class RSSConfig:
             llm_provider_id=str(conf_value("llm_provider_id", "")).strip(),
             llm_profile=str(conf_value("llm_profile", "rss_enrich")).strip() or "rss_enrich",
             llm_timeout_seconds=llm_timeout_seconds,
+            llm_retry_attempts=llm_retry_attempts,
             max_input_chars=int(conf_value("max_input_chars", 2000)),
             llm_proxy_mode=str(
                 conf_value("llm_proxy_mode", "system")
@@ -581,6 +585,8 @@ class RSSConfig:
             raise ConfigValidationError("max_input_chars 必须 > 0")
         if self.llm_timeout_seconds <= 0:
             raise ConfigValidationError("llm_timeout_seconds 必须 > 0")
+        if not 0 <= self.llm_retry_attempts <= 5:
+            raise ConfigValidationError("llm_retry_attempts 必须在 0-5 之间")
         if self.google_translate_timeout_seconds <= 0:
             raise ConfigValidationError("google_translate_timeout_seconds 必须 > 0")
         if self.llm_proxy_mode not in {"off", "system", "custom"}:

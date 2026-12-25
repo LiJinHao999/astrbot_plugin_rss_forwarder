@@ -29,6 +29,8 @@
 - 任务级语义重复判定 `jobs[].semantic_dedup_enabled`，支持独立选择模型、候选保留时间、候选数量上限与置信度阈值。
 - RSS 源可通过 `feeds[].proxy_url` 单独配置抓取代理。
 - 日报任务可通过 `daily_digests[].llm_timeout_seconds` 单独配置 LLM 等待时间。
+- 日报与聚合的 LLM 调用在超时、异常或返回非 JSON 时按 `llm_retry_attempts`（默认 `2`，间隔 1.5/3/4 秒）重试；语言不符（`untranslated`）不重试。
+- 日报图片在模型未返回合规 JSON 时，由 `digest_sections_from_text` 把编号列表转成分类 + 加粗条目的版面，并用前几条标题填充右栏“速览”。
 
 ## 线上活跃任务记录
 

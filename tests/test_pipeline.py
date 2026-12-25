@@ -60,12 +60,74 @@ class _DummyContext:
         return "umo-provider"
 
 
+class LlmRetryTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.ctx = _DummyContext()
+        self.config = RSSConfig(
+            feeds=[], targets=[], jobs=[], llm_enabled=True, llm_provider_id="configured",
+            llm_retry_attempts=2,
+        )
+        self.pipe = FeedPipeline(self.ctx, self.config)
+        self.entry = {"title": "New GPUs released", "summary": "Two graphics cards are now available."}
+        self._delays = pipeline_module._LLM_RETRY_DELAYS
+        pipeline_module._LLM_RETRY_DELAYS = (0, 0, 0)
+
+    def tearDown(self):
+        pipeline_module._LLM_RETRY_DELAYS = self._delays
+
+    async def test_digest_retries_a_bad_payload_and_keeps_the_json(self):
+        self.ctx.llm_generate = AsyncMock(side_effect=[
+            types.SimpleNamespace(role="err", completion_text=""),
+            json.dumps(
+                {"title": "12小时AI生态早报", "sections": [{"category": "硬件", "title": "新显卡发布"}]},
+                ensure_ascii=False,
+            ),
+        ])
+        result = await self.pipe.build_daily_digest_content({}, [dict(self.entry, source="A")])
+        self.assertEqual(result["engine"], "llm")
+        self.assertEqual(result["llm_reason"], "ok")
+        self.assertEqual(result["sections"][0]["category"], "硬件")
+        self.assertEqual(self.ctx.llm_generate.await_count, 2)
+
+    async def test_digest_gives_up_after_the_configured_attempts(self):
+        self.ctx.llm_generate = AsyncMock(side_effect=RuntimeError("offline"))
+        result = await self.pipe.build_daily_digest_content({}, [dict(self.entry, source="A")])
+        self.assertEqual(result["engine"], "fallback")
+        self.assertEqual(result["llm_reason"], "exception:RuntimeError")
+        self.assertEqual(self.ctx.llm_generate.await_count, 3)
+        self.assertEqual(result["sections"][0]["title"], "New GPUs released")
+
+    async def test_aggregate_retries_a_transient_failure(self):
+        self.ctx.llm_generate = AsyncMock(side_effect=[
+            types.SimpleNamespace(role="err", completion_text=""),
+            json.dumps(
+                {"title": "显卡新闻", "sections": [
+                    {"title": "新显卡发布", "summary": "两款显卡上市", "item_indices": [1]},
+                ]},
+                ensure_ascii=False,
+            ),
+        ])
+        result = await self.pipe.build_aggregate_content(
+            {}, [dict(self.entry, image_url="https://example.invalid/news.png")],
+        )
+        self.assertEqual(result["engine"], "llm")
+        self.assertEqual(result["sections"][0]["title"], "新显卡发布")
+        self.assertEqual(self.ctx.llm_generate.await_count, 2)
+
+    async def test_untranslated_output_is_not_retried(self):
+        self.ctx.llm_generate = AsyncMock(return_value="1. [A] New GPUs released")
+        result = await self.pipe.build_daily_digest_content({}, [dict(self.entry, source="A")])
+        self.assertEqual(result["llm_reason"], "untranslated")
+        self.assertEqual(self.ctx.llm_generate.await_count, 1)
+
+
 class TranslationRecoveryTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.ctx = _DummyContext()
         self.ctx.llm_generate = AsyncMock(side_effect=RuntimeError("offline"))
         self.config = RSSConfig(
             feeds=[], targets=[], jobs=[], llm_enabled=True, llm_provider_id="configured",
+            llm_retry_attempts=0,
             google_translate_enabled=True, google_translate_api_key="fixture",
         )
         self.pipe = FeedPipeline(self.ctx, self.config)
